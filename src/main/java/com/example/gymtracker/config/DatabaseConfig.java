@@ -1,0 +1,77 @@
+package com.example.gymtracker.config;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.convert.converter.Converter;
+import org.springframework.data.convert.ReadingConverter;
+import org.springframework.data.convert.WritingConverter;
+import org.springframework.data.jdbc.core.convert.JdbcCustomConversions;
+import org.springframework.data.jdbc.core.dialect.JdbcDialect;
+import org.springframework.data.jdbc.core.dialect.JdbcH2Dialect;
+
+import java.time.Clock;
+import java.util.List;
+
+/**
+ * Database/application time configuration.
+ *
+ * <p>The {@link Clock} is exposed as a Spring bean so that the "current time" can be replaced
+ * with a fixed clock in tests and is used consistently across the application.
+ *
+ * <p>SQLite is not natively supported by Spring Data JDBC's dialect resolver, so a custom
+ * {@link JdbcDialect} is provided. We extend {@link JdbcH2Dialect} because its SQL rendering
+ * (pagination, identifier quoting) and identity generation via {@code getGeneratedKeys()}
+ * work correctly with SQLite.
+ */
+@Configuration
+public class DatabaseConfig {
+
+    @Bean
+    public Clock clock() {
+        return Clock.systemDefaultZone();
+    }
+
+    @Bean
+    public JdbcDialect jdbcDialect() {
+        return new SQLiteDialect();
+    }
+
+    /**
+     * Custom converters for Spring Data JDBC + SQLite.
+     * SQLite stores booleans as INTEGER (0/1), so we need explicit converters
+     * to map between Java {@code boolean} and SQLite {@code Integer}.
+     */
+    @Bean
+    public JdbcCustomConversions jdbcCustomConversions() {
+        return new JdbcCustomConversions(List.of(
+                new IntegerToBooleanConverter(),
+                new BooleanToIntegerConverter()
+        ));
+    }
+
+    /**
+     * Minimal Spring Data JDBC dialect for SQLite. Extends {@link JdbcH2Dialect} to inherit
+     * standard SQL rendering, pagination, and identity generation that work correctly
+     * with SQLite, avoiding method signature clashes between Relational and JDBC dialects.
+     */
+    private static class SQLiteDialect extends JdbcH2Dialect {
+        // H2Dialect already implements JdbcDialect and provides the necessary
+        // LimitClause, LockClause, and ArraySupport defaults that SQLite supports.
+    }
+
+    @ReadingConverter
+    static class IntegerToBooleanConverter implements Converter<Integer, Boolean> {
+        @Override
+        public Boolean convert(Integer source) {
+            return source != null && source != 0;
+        }
+    }
+
+    @WritingConverter
+    static class BooleanToIntegerConverter implements Converter<Boolean, Integer> {
+        @Override
+        public Integer convert(Boolean source) {
+            return source != null && source ? 1 : 0;
+        }
+    }
+}

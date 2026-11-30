@@ -1,0 +1,23 @@
+spring:
+  application:
+    name: gym-tracker-bot
+  datasource:
+    url: ${GYM_DATABASE_URL:jdbc:sqlite:gym-tracker.db}
+    driver-class-name: org.sqlite.JDBC
+    hikari:
+      maximum-pool-size: 2
+      # Enforce foreign keys on every connection (SQLite does not do this by default)
+      connection-init-sql: PRAGMA foreign_keys = ON
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema.sql
+
+telegram:
+  bot-token: ${TELEGRAM_BOT_TOKEN:}
+  bot-username: ${TELEGRAM_BOT_USERNAME:}
+  allowed-user-id: ${TELEGRAM_ALLOWED_USER_ID:}
+
+logging:
+  level:
+    com.example.gymtracker: INFO

@@ -1,0 +1,20 @@
+package com.example.gymtracker;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+
+/**
+ * Verifies that the application context starts without a Telegram bot token
+ * (the Telegram beans are deactivated) and that the SQLite schema initialises.
+ */
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:sqlite:target/gym-context-test.db",
+        "spring.sql.init.mode=always"
+})
+class GymTrackerApplicationTests {
+
+    @Test
+    void contextLoads() {
+    }
+
+}
