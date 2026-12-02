@@ -9,7 +9,8 @@ import org.springframework.boot.test.context.SpringBootTest;
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:sqlite:target/gym-context-test.db",
-        "spring.sql.init.mode=always"
+        "spring.sql.init.mode=always",
+        "telegram.allowed-user-ids=42,99"
 })
 class GymTrackerApplicationTests {
 

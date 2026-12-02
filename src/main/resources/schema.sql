@@ -1,12 +1,16 @@
 -- Gym tracker bot schema (SQLite)
 
 CREATE TABLE IF NOT EXISTS workout (
-    id           INTEGER PRIMARY KEY,
-    performed_at DATETIME NOT NULL,
-    comment      TEXT,
-    created_at   DATETIME NOT NULL,
-    updated_at   DATETIME NOT NULL
+    id               INTEGER PRIMARY KEY,
+    telegram_user_id INTEGER NOT NULL,
+    performed_at     DATETIME NOT NULL,
+    comment          TEXT,
+    created_at       DATETIME NOT NULL,
+    updated_at       DATETIME NOT NULL
 );
+
+CREATE INDEX IF NOT EXISTS idx_workout_user_performed_at
+    ON workout (telegram_user_id, performed_at DESC, id DESC);
 
 CREATE TABLE IF NOT EXISTS workout_exercise (
     id         INTEGER PRIMARY KEY,

@@ -16,7 +16,10 @@ spring:
 telegram:
   bot-token: ${TELEGRAM_BOT_TOKEN:}
   bot-username: ${TELEGRAM_BOT_USERNAME:}
-  allowed-user-id: ${TELEGRAM_ALLOWED_USER_ID:}
+  allowed-user-ids: ${TELEGRAM_ALLOWED_USER_IDS:}
+
+gym:
+  time-zone: ${GYM_TIME_ZONE:UTC}
 
 logging:
   level:

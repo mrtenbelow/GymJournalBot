@@ -1,5 +1,6 @@
 package com.example.gymtracker.telegram;
 
+import com.example.gymtracker.common.TextChunker;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.BotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
@@ -24,16 +25,30 @@ public class TelegramGatewayImpl implements TelegramGateway {
 
     @Override
     public void sendText(long chatId, String text) {
-        execute(SendMessage.builder().chatId(chatId).text(text).build());
+        if (text == null || text.isBlank()) {
+            return;
+        }
+        List<String> chunks = TextChunker.chunk(text);
+        for (int i = 0; i < chunks.size(); i++) {
+            execute(SendMessage.builder().chatId(chatId).text(chunks.get(i)).build());
+        }
     }
 
     @Override
     public void sendTextWithKeyboard(long chatId, String text, List<List<InlineButton>> buttons) {
-        execute(SendMessage.builder()
-                .chatId(chatId)
-                .text(text)
-                .replyMarkup(buildKeyboard(buttons))
-                .build());
+        if (text == null || text.isBlank()) {
+            return;
+        }
+        List<String> chunks = TextChunker.chunk(text);
+        for (int i = 0; i < chunks.size(); i++) {
+            boolean isLast = (i == chunks.size() - 1);
+            SendMessage sendMessage = SendMessage.builder()
+                    .chatId(chatId)
+                    .text(chunks.get(i))
+                    .replyMarkup(isLast && buttons != null && !buttons.isEmpty() ? buildKeyboard(buttons) : null)
+                    .build();
+            execute(sendMessage);
+        }
     }
 
     @Override
@@ -42,7 +57,6 @@ public class TelegramGatewayImpl implements TelegramGateway {
     }
 
     private InlineKeyboardMarkup buildKeyboard(List<List<InlineButton>> rows) {
-        @SuppressWarnings("rawtypes")
         InlineKeyboardMarkup.InlineKeyboardMarkupBuilder builder = InlineKeyboardMarkup.builder();
         for (List<InlineButton> row : rows) {
             builder.keyboardRow(toRow(row));

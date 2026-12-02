@@ -3,6 +3,7 @@ package com.example.gymtracker.telegram;
 import com.example.gymtracker.comparison.ComparisonResult;
 import com.example.gymtracker.comparison.ExerciseComparison;
 import com.example.gymtracker.comparison.WorkoutComparisonService;
+import com.example.gymtracker.config.TelegramAccessService;
 import com.example.gymtracker.config.TelegramProperties;
 import com.example.gymtracker.parser.ParsedWorkout;
 import com.example.gymtracker.parser.WorkoutParser;
@@ -36,6 +37,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -67,6 +69,8 @@ class TelegramUpdateHandlerTest {
         comparisonService = mock(WorkoutComparisonService.class);
         gateway = mock(TelegramGateway.class);
         TelegramProperties properties = new TelegramProperties();
+        properties.setAllowedUserIds(List.of(42L, 99L));
+        TelegramAccessService accessService = new TelegramAccessService(properties);
         Clock clock = Clock.fixed(Instant.parse("2026-09-03T10:00:00Z"), ZoneOffset.UTC);
 
         List<CommandHandler> commandHandlers = List.of(
@@ -75,18 +79,18 @@ class TelegramUpdateHandlerTest {
 
         handler = new TelegramUpdateHandler(parser, workoutService, comparisonService,
                 workoutFormatter, comparisonFormatter, new EditSessionStore(), commandHandlers,
-                properties, gateway, clock);
+                accessService, gateway, clock);
     }
 
     @Test
     void ordinaryTextIsParsedSavedAndAnswered() {
         WorkoutDetails details = details(DATE);
-        when(workoutService.create(any(ParsedWorkout.class), any(Instant.class))).thenReturn(details);
-        when(comparisonService.compare(details)).thenReturn(comparison(details));
+        when(workoutService.create(anyLong(), any(ParsedWorkout.class), any())).thenReturn(details);
+        when(comparisonService.compare(anyLong(), any())).thenReturn(comparison(details));
 
         handler.handle(updateWithMessage("Bench press\n80 x 10", 1_756_310_000));
 
-        verify(workoutService).create(any(ParsedWorkout.class), eq(Instant.ofEpochSecond(1_756_310_000L)));
+        verify(workoutService).create(eq(USER_ID), any(ParsedWorkout.class), any());
         verify(gateway).sendText(eq(CHAT_ID), argThat(text -> text.contains("Workout saved.")
                 && text.contains("Bench press") && text.contains("80 x 10")));
     }
@@ -95,7 +99,7 @@ class TelegramUpdateHandlerTest {
     void invalidTextIsReturnedAndNothingIsSaved() {
         handler.handle(updateWithMessage("Bench press\n80 x alien", 1));
 
-        verify(workoutService, never()).create(any(), any());
+        verify(workoutService, never()).create(anyLong(), any(), any());
         verify(gateway).sendText(eq(CHAT_ID), argThat(text -> text.contains("Could not parse set")));
     }
 
@@ -108,7 +112,7 @@ class TelegramUpdateHandlerTest {
 
     @Test
     void trainingShowsRecentWorkoutsAsButtons() {
-        when(workoutService.listRecent(10)).thenReturn(List.of(
+        when(workoutService.listRecent(eq(USER_ID), anyInt())).thenReturn(List.of(
                 new WorkoutSummary(3L, DATE, List.of("Bench press", "Pull-ups"))));
 
         handler.handle(updateWithMessage("/training", 1));
@@ -116,12 +120,12 @@ class TelegramUpdateHandlerTest {
         verify(gateway).sendTextWithKeyboard(eq(CHAT_ID),
                 argThat(text -> text.contains("03.09.2026") && text.contains("Bench press")),
                 argThat(buttons -> buttons.size() == 1
-                        && buttons.get(0).get(0).callbackData().equals("open:3:100")));
+                        && buttons.get(0).get(0).callbackData().equals("open:3")));
     }
 
     @Test
     void exerciseCommandShowsHistory() {
-        when(workoutService.exerciseHistory("Bench")).thenReturn(List.of(
+        when(workoutService.exerciseHistory(eq(USER_ID), anyString())).thenReturn(List.of(
                 new ExerciseHistoryEntry(DATE, List.of(set(new BigDecimal("80"), 10)))));
 
         handler.handle(updateWithMessage("/exercise Bench", 1));
@@ -129,11 +133,12 @@ class TelegramUpdateHandlerTest {
         verify(gateway).sendText(eq(CHAT_ID),
                 argThat(text -> text.contains("Bench") && text.contains("history")));
     }
-@Test
-    void openCallbackShowsWorkoutWithEditAndDeleteButtons() {
-        when(workoutService.findById(5L)).thenReturn(Optional.of(details(DATE)));
 
-        handler.handle(callbackUpdate("cq1", "open:5:100"));
+    @Test
+    void openCallbackShowsWorkoutWithEditAndDeleteButtons() {
+        when(workoutService.findById(eq(USER_ID), anyLong())).thenReturn(Optional.of(details(DATE)));
+
+        handler.handle(callbackUpdate("cq1", "open:5"));
 
         verify(gateway).answerCallbackQuery("cq1");
         verify(gateway).sendTextWithKeyboard(eq(CHAT_ID),
@@ -147,90 +152,92 @@ class TelegramUpdateHandlerTest {
     @Test
     void editCallbackStartsEditFlowAndNextTextReplacesWorkout() {
         WorkoutDetails details = details(DATE);
-        when(workoutService.findById(2L)).thenReturn(Optional.of(details));
+        when(workoutService.findById(eq(USER_ID), anyLong())).thenReturn(Optional.of(details));
 
-        handler.handle(callbackUpdate("cq2", "edit:2:100"));
+        handler.handle(callbackUpdate("cq2", "edit:2"));
 
         verify(gateway).sendText(eq(CHAT_ID),
                 argThat(text -> text.contains("Send the corrected workout")
                         && text.contains("03.09.2026")));
 
         WorkoutDetails updated = details(LocalDateTime.of(2026, 9, 4, 10, 0));
-        when(workoutService.update(eq(2L), any(ParsedWorkout.class))).thenReturn(updated);
-        when(comparisonService.compare(updated)).thenReturn(comparison(updated));
+        when(workoutService.update(eq(USER_ID), eq(2L), any(ParsedWorkout.class))).thenReturn(updated);
+        when(comparisonService.compare(eq(USER_ID), any())).thenReturn(comparison(updated));
 
         handler.handle(updateWithMessage("Incline press\n60 x 8", 2_000_000_000));
 
-        verify(workoutService).update(eq(2L), any(ParsedWorkout.class));
+        verify(workoutService).update(eq(USER_ID), eq(2L), any(ParsedWorkout.class));
         verify(gateway).sendText(eq(CHAT_ID), argThat(text -> text.contains("Workout updated.")));
     }
 
     @Test
     void deleteCallbackAsksForConfirmationAndConfirmDeletes() {
         WorkoutDetails details = details(DATE);
-        when(workoutService.findById(2L)).thenReturn(Optional.of(details));
+        when(workoutService.findById(eq(USER_ID), anyLong())).thenReturn(Optional.of(details));
 
-        handler.handle(callbackUpdate("cq3", "delete:2:100"));
+        handler.handle(callbackUpdate("cq3", "delete:2"));
 
         verify(gateway).sendTextWithKeyboard(eq(CHAT_ID),
                 argThat(text -> text.contains("Delete workout from 03.09.2026?")),
-                argThat(buttons -> buttons.get(0).get(0).callbackData().equals("confirm_delete:2:100")));
+                argThat(buttons -> buttons.get(0).get(0).callbackData().equals("confirm_delete:2")));
 
-        handler.handle(callbackUpdate("cq4", "confirm_delete:2:100"));
+        handler.handle(callbackUpdate("cq4", "confirm_delete:2"));
 
-        verify(workoutService).delete(2L);
+        verify(workoutService).delete(eq(USER_ID), eq(2L));
         verify(gateway).sendText(eq(CHAT_ID), argThat(text -> text.contains("deleted")));
     }
 
     @Test
     void cancelDeleteDoesNotDelete() {
-        handler.handle(callbackUpdate("cq5", "cancel_delete:2:100"));
+        handler.handle(callbackUpdate("cq5", "cancel_delete:2"));
 
-        verify(workoutService, never()).delete(anyLong());
+        verify(workoutService, never()).delete(anyLong(), anyLong());
         verify(gateway).sendText(eq(CHAT_ID), argThat(text -> text.contains("Deletion cancelled.")));
     }
 
     @Test
     void callbacksAreAlwaysAnswered() {
-        when(workoutService.findById(2L)).thenReturn(Optional.of(details(DATE)));
+        when(workoutService.findById(eq(USER_ID), anyLong())).thenReturn(Optional.of(details(DATE)));
 
-        handler.handle(callbackUpdate("cq6", "edit:2:100"));
-        handler.handle(callbackUpdate("cq7", "delete:2:100"));
+        handler.handle(callbackUpdate("cq6", "edit:2"));
+        handler.handle(callbackUpdate("cq7", "delete:2"));
 
         verify(gateway, times(2)).answerCallbackQuery(anyString());
     }
 
     @Test
-    void whitelistIgnoresOtherUsers() {
+    void unauthorizedUserIsIgnored() {
         TelegramProperties properties = new TelegramProperties();
-        properties.setAllowedUserId(USER_ID);
+        properties.setAllowedUserIds(List.of(42L, 99L));
+        TelegramAccessService accessService = new TelegramAccessService(properties);
         TelegramUpdateHandler restricted = new TelegramUpdateHandler(parser, workoutService,
                 comparisonService, workoutFormatter, comparisonFormatter, new EditSessionStore(),
-                List.of(), properties, gateway, Clock.systemDefaultZone());
+                List.of(), accessService, gateway, Clock.systemDefaultZone());
 
         Update update = new Update();
         update.setMessage(message(CHAT_ID, 999L, "Bench press\n80 x 10", 1));
         restricted.handle(update);
 
-        verify(workoutService, never()).create(any(), any());
+        verify(workoutService, never()).create(anyLong(), any(), any());
         verify(gateway, never()).sendText(anyLong(), anyString());
     }
 
     @Test
     void whitelistedUserIsProcessedNormally() {
         TelegramProperties properties = new TelegramProperties();
-        properties.setAllowedUserId(USER_ID);
+        properties.setAllowedUserIds(List.of(42L, 99L));
+        TelegramAccessService accessService = new TelegramAccessService(properties);
         TelegramUpdateHandler restricted = new TelegramUpdateHandler(parser, workoutService,
                 comparisonService, workoutFormatter, comparisonFormatter, new EditSessionStore(),
-                List.of(), properties, gateway, Clock.systemDefaultZone());
+                List.of(), accessService, gateway, Clock.systemDefaultZone());
 
         WorkoutDetails details = details(DATE);
-        when(workoutService.create(any(), any())).thenReturn(details);
-        when(comparisonService.compare(details)).thenReturn(comparison(details));
+        when(workoutService.create(anyLong(), any(), any())).thenReturn(details);
+        when(comparisonService.compare(anyLong(), any())).thenReturn(comparison(details));
 
         restricted.handle(updateWithMessage("Bench press\n80 x 10", 1));
 
-        verify(workoutService).create(any(), any());
+        verify(workoutService).create(anyLong(), any(), any());
     }
 
     private Update updateWithMessage(String text, int date) {
@@ -244,6 +251,7 @@ class TelegramUpdateHandlerTest {
         CallbackQuery query = new CallbackQuery();
         query.setId(callbackId);
         query.setData(data);
+        query.setFrom(User.builder().id(USER_ID).firstName("tester").isBot(false).build());
         query.setMessage(message(CHAT_ID, USER_ID, "", 1));
         update.setCallbackQuery(query);
         return update;
@@ -262,7 +270,7 @@ class TelegramUpdateHandlerTest {
     }
 
     private WorkoutDetails details(LocalDateTime date) {
-        Workout workout = new Workout(1L, date, "# test", date, date);
+        Workout workout = new Workout(1L, USER_ID, date, "# test", date, date);
         return new WorkoutDetails(workout, List.of(
                 new WorkoutDetails.ExerciseDetails("Bench press",
                         List.of(set(new BigDecimal("80"), 10)))));

@@ -2,7 +2,7 @@ package com.example.gymtracker.telegram;
 
 import com.example.gymtracker.comparison.ComparisonResult;
 import com.example.gymtracker.comparison.WorkoutComparisonService;
-import com.example.gymtracker.config.TelegramProperties;
+import com.example.gymtracker.config.TelegramAccessService;
 import com.example.gymtracker.parser.ParsedWorkout;
 import com.example.gymtracker.parser.WorkoutParseException;
 import com.example.gymtracker.parser.WorkoutParser;
@@ -16,10 +16,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.api.objects.Update;
+import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 
 import java.time.Clock;
-import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
@@ -39,7 +41,7 @@ public class TelegramUpdateHandler {
     private static final Logger log = LoggerFactory.getLogger(TelegramUpdateHandler.class);
 
     private static final String HELP_TEXT = """
-            \uD83C\uDFCB\uFE0F Gym Tracker Bot
+            🏋️ Gym Tracker Bot
 
             Send a workout as plain text and it is saved automatically:
 
@@ -65,7 +67,7 @@ public class TelegramUpdateHandler {
     private final ComparisonFormatter comparisonFormatter;
     private final EditSessionStore editSessionStore;
     private final List<CommandHandler> commandHandlers;
-    private final TelegramProperties properties;
+    private final TelegramAccessService telegramAccessService;
     private final TelegramGateway gateway;
     private final Clock clock;
 
@@ -76,7 +78,7 @@ public class TelegramUpdateHandler {
                                  ComparisonFormatter comparisonFormatter,
                                  EditSessionStore editSessionStore,
                                  List<CommandHandler> commandHandlers,
-                                 TelegramProperties properties,
+                                 TelegramAccessService telegramAccessService,
                                  TelegramGateway gateway,
                                  Clock clock) {
         this.parser = parser;
@@ -86,21 +88,34 @@ public class TelegramUpdateHandler {
         this.comparisonFormatter = comparisonFormatter;
         this.editSessionStore = editSessionStore;
         this.commandHandlers = commandHandlers;
-        this.properties = properties;
+        this.telegramAccessService = telegramAccessService;
         this.gateway = gateway;
         this.clock = clock;
     }
-public void handle(Update update) {
+
+    public void handle(Update update) {
         try {
             if (update == null) {
                 return;
             }
+
+            Long telegramUserId = extractTelegramUserId(update);
+            if (telegramUserId == null) {
+                log.warn("Update has no sender; ignoring");
+                return;
+            }
+
+            if (!telegramAccessService.isAllowed(telegramUserId)) {
+                log.info("Ignoring update from unauthorized Telegram user {}", telegramUserId);
+                return;
+            }
+
             if (update.hasCallbackQuery()) {
-                handleCallback(update.getCallbackQuery());
+                handleCallback(update.getCallbackQuery(), telegramUserId);
             } else if (update.hasMessage()) {
                 Message message = update.getMessage();
                 if (message != null && message.getText() != null) {
-                    handleMessage(message);
+                    handleMessage(message, telegramUserId);
                 }
             }
         } catch (Exception e) {
@@ -108,19 +123,24 @@ public void handle(Update update) {
         }
     }
 
-    private void handleMessage(Message message) {
-        Long chatId = message.getChat().getId();
-        if (!isAllowed(message)) {
-            log.info("Ignoring message from blocked user {}",
-                    message.getFrom() == null ? "?" : message.getFrom().getId());
-            return;
+    private Long extractTelegramUserId(Update update) {
+        if (update.hasMessage() && update.getMessage() != null && update.getMessage().getFrom() != null) {
+            return update.getMessage().getFrom().getId();
         }
+        if (update.hasCallbackQuery() && update.getCallbackQuery().getFrom() != null) {
+            return update.getCallbackQuery().getFrom().getId();
+        }
+        return null;
+    }
+
+    private void handleMessage(Message message, long telegramUserId) {
+        long chatId = message.getChat().getId();
         try {
             String text = message.getText();
             if (text.startsWith("/")) {
-                handleCommand(message);
+                handleCommand(message, telegramUserId);
             } else {
-                handleWorkoutText(message, chatId, text);
+                handleWorkoutText(message, chatId, telegramUserId, text);
             }
         } catch (WorkoutParseException e) {
             gateway.sendText(chatId, e.getMessage());
@@ -130,27 +150,28 @@ public void handle(Update update) {
         }
     }
 
-    private void handleWorkoutText(Message message, long chatId, String text) {
+    private void handleWorkoutText(Message message, long chatId, long telegramUserId, String text) {
         ParsedWorkout parsed = parser.parse(text);
-        Optional<Long> pendingEdit = editSessionStore.get(chatId);
+        Optional<Long> pendingEdit = editSessionStore.get(chatId, telegramUserId);
 
         if (pendingEdit.isPresent()) {
-            WorkoutDetails updated = workoutService.update(pendingEdit.get(), parsed);
-            editSessionStore.clear(chatId);
-            ComparisonResult comparison = comparisonService.compare(updated);
+            WorkoutDetails updated = workoutService.update(telegramUserId, pendingEdit.get(), parsed);
+            editSessionStore.clear(chatId, telegramUserId);
+            ComparisonResult comparison = comparisonService.compare(telegramUserId, updated);
             gateway.sendText(chatId, comparisonFormatter.formatEdited(updated, comparison));
             return;
         }
 
-        Instant performedAt = message.getDate() != null
-                ? Instant.ofEpochSecond(message.getDate())
-                : Instant.now(clock);
-        WorkoutDetails created = workoutService.create(parsed, performedAt);
-        ComparisonResult comparison = comparisonService.compare(created);
+        LocalDate workoutDate = parsed.workoutDate();
+        if (workoutDate != null) {
+            workoutDate = workoutDate.atStartOfDay().atZone(ZoneId.systemDefault()).toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+        }
+        WorkoutDetails created = workoutService.create(telegramUserId, parsed, workoutDate);
+        ComparisonResult comparison = comparisonService.compare(telegramUserId, created);
         gateway.sendText(chatId, comparisonFormatter.formatSaved(created, comparison));
     }
 
-    private void handleCommand(Message message) {
+    private void handleCommand(Message message, long telegramUserId) {
         long chatId = message.getChat().getId();
         String text = message.getText();
         String[] parts = text.split("\\s+", 2);
@@ -160,8 +181,7 @@ public void handle(Update update) {
         log.info("Command: '{}', arguments: '{}', handlers count: {}",
                 command, arguments, commandHandlers.size());
 
-
-        editSessionStore.clear(chatId);
+        editSessionStore.clear(chatId, telegramUserId);
 
         if ("/start".equals(command) || "/help".equals(command)) {
             gateway.sendText(chatId, HELP_TEXT);
@@ -169,13 +189,14 @@ public void handle(Update update) {
         }
         for (CommandHandler handler : commandHandlers) {
             if (handler.supports(command)) {
-                handler.handle(message, arguments.strip());
+                handler.handle(message, arguments.strip(), telegramUserId);
                 return;
             }
         }
         gateway.sendText(chatId, "Unknown command.\n\n" + HELP_TEXT);
     }
-private void handleCallback(CallbackQuery callbackQuery) {
+
+    private void handleCallback(CallbackQuery callbackQuery, long telegramUserId) {
         long chatId = callbackChatId(callbackQuery);
         answerCallback(callbackQuery);
 
@@ -183,21 +204,20 @@ private void handleCallback(CallbackQuery callbackQuery) {
         if (data == null) {
             return;
         }
-        String[] parts = data.split(":", 3);
-        String action = parts[0];
-        long workoutId = parts.length > 1 ? parseLong(parts[1], -1) : -1;
-        if (workoutId >= 0 && parts.length > 2) {
-            chatId = parseLong(parts[2], chatId);
+
+        CallbackData parsed = parseCallbackData(data);
+        if (parsed == null) {
+            return;
         }
 
         try {
-            switch (action) {
-                case "open" -> handleOpen(chatId, workoutId);
-                case "edit" -> handleEdit(chatId, workoutId);
-                case "delete" -> handleDelete(chatId, workoutId);
-                case "confirm_delete" -> handleConfirmDelete(chatId, workoutId);
+            switch (parsed.action()) {
+                case "open" -> handleOpen(chatId, telegramUserId, parsed.workoutId());
+                case "edit" -> handleEdit(chatId, telegramUserId, parsed.workoutId());
+                case "delete" -> handleDelete(chatId, telegramUserId, parsed.workoutId());
+                case "confirm_delete" -> handleConfirmDelete(chatId, telegramUserId, parsed.workoutId());
                 case "cancel_delete" -> gateway.sendText(chatId, "Deletion cancelled.");
-                default -> log.warn("Unknown callback action {}", action);
+                default -> log.warn("Unknown callback action {}", parsed.action());
             }
         } catch (WorkoutNotFoundException e) {
             gateway.sendText(chatId, "Workout not found (it may have been deleted).");
@@ -207,43 +227,43 @@ private void handleCallback(CallbackQuery callbackQuery) {
         }
     }
 
-    private void handleOpen(long chatId, long workoutId) {
-        Optional<WorkoutDetails> details = workoutService.findById(workoutId);
+    private void handleOpen(long chatId, long telegramUserId, long workoutId) {
+        Optional<WorkoutDetails> details = workoutService.findById(telegramUserId, workoutId);
         if (details.isEmpty()) {
             gateway.sendText(chatId, "Workout not found (it may have been deleted).");
             return;
         }
         List<List<InlineButton>> buttons = List.of(List.of(
-                new InlineButton("Edit", "edit:" + workoutId + ":" + chatId),
-                new InlineButton("Delete", "delete:" + workoutId + ":" + chatId)));
+                new InlineButton("Edit", "edit:" + workoutId),
+                new InlineButton("Delete", "delete:" + workoutId)));
         gateway.sendTextWithKeyboard(chatId, workoutFormatter.formatFull(details.get()), buttons);
     }
 
-    private void handleEdit(long chatId, long workoutId) {
-        WorkoutDetails details = workoutService.findById(workoutId)
+    private void handleEdit(long chatId, long telegramUserId, long workoutId) {
+        WorkoutDetails details = workoutService.findById(telegramUserId, workoutId)
                 .orElseThrow(() -> new WorkoutNotFoundException(workoutId));
-        editSessionStore.start(chatId, workoutId);
+        editSessionStore.start(chatId, telegramUserId, workoutId);
         gateway.sendText(chatId, "Send the corrected workout in the same format.\n"
                 + "The original date ("
                 + workoutFormatter.formatDate(details.workout().getPerformedAt())
                 + ") will be preserved.");
     }
 
-    private void handleDelete(long chatId, long workoutId) {
-        WorkoutDetails details = workoutService.findById(workoutId)
+    private void handleDelete(long chatId, long telegramUserId, long workoutId) {
+        WorkoutDetails details = workoutService.findById(telegramUserId, workoutId)
                 .orElseThrow(() -> new WorkoutNotFoundException(workoutId));
         String date = workoutFormatter.formatDate(details.workout().getPerformedAt());
         List<List<InlineButton>> buttons = List.of(List.of(
-                new InlineButton("Yes, delete", "confirm_delete:" + workoutId + ":" + chatId),
-                new InlineButton("Cancel", "cancel_delete:" + workoutId + ":" + chatId)));
+                new InlineButton("Yes, delete", "confirm_delete:" + workoutId),
+                new InlineButton("Cancel", "cancel_delete:" + workoutId)));
         gateway.sendTextWithKeyboard(chatId, "Delete workout from " + date + "?", buttons);
     }
 
-    private void handleConfirmDelete(long chatId, long workoutId) {
-        WorkoutDetails details = workoutService.findById(workoutId)
+    private void handleConfirmDelete(long chatId, long telegramUserId, long workoutId) {
+        WorkoutDetails details = workoutService.findById(telegramUserId, workoutId)
                 .orElseThrow(() -> new WorkoutNotFoundException(workoutId));
         String date = workoutFormatter.formatDate(details.workout().getPerformedAt());
-        workoutService.delete(workoutId);
+        workoutService.delete(telegramUserId, workoutId);
         gateway.sendText(chatId, "Workout from " + date + " deleted.");
     }
 
@@ -253,14 +273,6 @@ private void handleCallback(CallbackQuery callbackQuery) {
         } catch (Exception e) {
             log.warn("Failed to answer callback query {}", callbackQuery.getId(), e);
         }
-    }
-
-    private boolean isAllowed(Message message) {
-        Long allowed = properties.getAllowedUserId();
-        if (allowed == null) {
-            return true;
-        }
-        return message.getFrom() != null && allowed.equals(message.getFrom().getId());
     }
 
     private String stripBotSuffix(String command) {
@@ -276,11 +288,29 @@ private void handleCallback(CallbackQuery callbackQuery) {
         }
     }
 
-    private long parseLong(String value, long fallback) {
+    /**
+     * Parses callback data in the format "action:workoutId".
+     * Returns null if the format is invalid.
+     */
+    private CallbackData parseCallbackData(String data) {
+        if (data == null) return null;
+        String[] parts = data.split(":", 2);
+        if (parts.length < 2) return null;
+
+        String action = parts[0];
+        long workoutId;
         try {
-            return Long.parseLong(value);
+            workoutId = Long.parseLong(parts[1]);
         } catch (NumberFormatException e) {
-            return fallback;
+            log.warn("Invalid workoutId in callback data: {}", data);
+            return null;
         }
+        if (workoutId <= 0) {
+            log.warn("Negative workoutId in callback data: {}", data);
+            return null;
+        }
+        return new CallbackData(action, workoutId);
     }
+
+    private record CallbackData(String action, long workoutId) {}
 }

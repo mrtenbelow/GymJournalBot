@@ -31,3 +31,9 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### SQLite database and sidecar files ###
+*.db
+*.db-shm
+*.db-wal
+*.db-journal

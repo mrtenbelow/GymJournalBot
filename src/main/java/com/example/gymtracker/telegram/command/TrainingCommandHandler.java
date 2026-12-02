@@ -38,9 +38,9 @@ public class TrainingCommandHandler implements CommandHandler {
     }
 
     @Override
-    public void handle(Message message, String arguments) {
+    public void handle(Message message, String arguments, long telegramUserId) {
         long chatId = message.getChat().getId();
-        List<WorkoutSummary> recent = workoutService.listRecent(RECENT_LIMIT);
+        List<WorkoutSummary> recent = workoutService.listRecent(telegramUserId, RECENT_LIMIT);
         if (recent.isEmpty()) {
             gateway.sendText(chatId, "No workouts yet.\n\nSend your first workout as plain text, e.g.:\n\n"
                     + "Bench press\n80 x 10\n80 x 8");
@@ -56,7 +56,7 @@ public class TrainingCommandHandler implements CommandHandler {
                 .map(summary -> List.of(new InlineButton(
                         workoutFormatter.formatDate(summary.performedAt()) + " \u2014 "
                                 + firstExercise(summary),
-                        "open:" + summary.id() + ":" + chatId)))
+                        "open:" + summary.id())))
                 .toList();
 
         gateway.sendTextWithKeyboard(chatId, text, buttons);

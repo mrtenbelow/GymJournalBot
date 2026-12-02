@@ -16,7 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
-import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
@@ -44,34 +44,36 @@ public class WorkoutService {
     }
 
     /**
-     * Persists a new workout. The whole workout (exercises + sets) is saved atomically,
-     * so an invalid workout never results in a partially saved state.
+     * Creates a new workout for the given user.
      *
-     * @param performedAt the message date, used as the workout date
+     * @param telegramUserId the owner of this workout
+     * @param parsed the parsed workout data
+     * @param workoutDate the explicit workout date (may be null — defaults to today)
+     * @return the saved workout with full details
      */
     @Transactional
-    public WorkoutDetails create(ParsedWorkout parsed, Instant performedAt) {
+    public WorkoutDetails create(long telegramUserId, ParsedWorkout parsed, LocalDate workoutDate) {
         LocalDateTime now = LocalDateTime.now(clock);
-        Workout workout = new Workout(null,
-                LocalDateTime.ofInstant(performedAt, ZoneId.systemDefault()),
-                parsed.comment(), now, now);
+        LocalDateTime performedAt = resolvePerformedAt(workoutDate, now);
+        Workout workout = new Workout(null, telegramUserId, performedAt, parsed.comment(), now, now);
         workout = workoutRepository.save(workout);
         insertExercises(parsed, workout);
-        return requireDetails(workout.getId());
+        return requireDetails(telegramUserId, workout.getId());
     }
 
     @Transactional(readOnly = true)
-    public Optional<WorkoutDetails> findById(long id) {
-        return findDetailsInternal(id);
+    public Optional<WorkoutDetails> findById(long telegramUserId, long workoutId) {
+        return workoutRepository.findByIdAndTelegramUserId(workoutId, telegramUserId)
+                .flatMap(w -> buildDetails(w, telegramUserId));
     }
 
     @Transactional(readOnly = true)
-    public List<WorkoutSummary> listRecent(int limit) {
-        return workoutRepository.findAllByOrderByPerformedAtDescIdDesc().stream()
-                .limit(limit)
+    public List<WorkoutSummary> listRecent(long telegramUserId, int limit) {
+        return workoutRepository.findByTelegramUserIdOrderByPerformedAtDescIdDesc(telegramUserId, limit)
+                .stream()
                 .map(workout -> {
                     List<String> names = exerciseRepository
-                            .findByWorkoutIdOrderByPositionAsc(workout.getId())
+                            .findByWorkoutIdAndTelegramUserIdOrderByPositionAsc(workout.getId(), telegramUserId)
                             .stream().map(Exercise::getName).toList();
                     return new WorkoutSummary(workout.getId(), workout.getPerformedAt(), names);
                 })
@@ -79,49 +81,72 @@ public class WorkoutService {
     }
 
     @Transactional(readOnly = true)
-    public List<ExerciseHistoryEntry> exerciseHistory(String name) {
+    public List<ExerciseHistoryEntry> exerciseHistory(long telegramUserId, String name) {
         String pattern = name == null ? "" : name.trim();
-        return exerciseRepository.findByNameContainingIgnoreCase(pattern).stream()
-                .map(exercise -> {
-                    Workout workout = workoutRepository.findById(exercise.getWorkoutId())
-                            .orElseThrow(() -> new WorkoutNotFoundException(exercise.getWorkoutId()));
+        List<Exercise> exercises = exerciseRepository.findByNameContainingIgnoreCaseAndTelegramUserId(pattern, telegramUserId);
+        
+        // Group by workout and sort workouts by performedAt desc
+        java.util.LinkedHashMap<Long, Exercise> workoutExercises = new java.util.LinkedHashMap<>();
+        for (Exercise ex : exercises) {
+            workoutExercises.putIfAbsent(ex.getWorkoutId(), ex);
+        }
+        
+        // Get workout dates for sorting
+        List<Workout> workouts = workoutExercises.values().stream()
+                .map(ex -> workoutRepository.findByIdAndTelegramUserId(ex.getWorkoutId(), telegramUserId))
+                .filter(Optional::isPresent)
+                .map(Optional::get)
+                .sorted((a, b) -> b.getPerformedAt().compareTo(a.getPerformedAt()))
+                .toList();
+        
+        return workouts.stream()
+                .map(workout -> {
+                    Exercise exercise = workoutExercises.get(workout.getId());
                     List<WorkoutSet> sets = workoutSetRepository
-                            .findByExerciseIdOrderByPositionAsc(exercise.getId());
+                            .findByExerciseIdAndTelegramUserIdOrderByPositionAsc(exercise.getId(), telegramUserId);
                     return new ExerciseHistoryEntry(workout.getPerformedAt(), sets);
                 })
-                .sorted((a, b) -> b.performedAt().compareTo(a.performedAt()))
                 .toList();
     }
-/**
-     * Replaces an existing workout with a new one, preserving the original workout date.
-     * After the edit the comparison can simply be recalculated via the comparison service.
+
+    /**
+     * Replaces an existing workout with a new one.
+     * If parsed.workoutDate is null, the original date is preserved.
      */
     @Transactional
-    public WorkoutDetails update(long id, ParsedWorkout parsed) {
-        Workout workout = workoutRepository.findById(id)
-                .orElseThrow(() -> new WorkoutNotFoundException(id));
+    public WorkoutDetails update(long telegramUserId, long workoutId, ParsedWorkout parsed) {
+        Workout workout = workoutRepository.findByIdAndTelegramUserId(workoutId, telegramUserId)
+                .orElseThrow(() -> new WorkoutNotFoundException(workoutId));
+
+        LocalDateTime newPerformedAt = workout.getPerformedAt();
+        if (parsed.workoutDate() != null) {
+            newPerformedAt = parsed.workoutDate().atStartOfDay();
+        }
+
+        workout.setPerformedAt(newPerformedAt);
         workout.setComment(parsed.comment());
         workout.setUpdatedAt(LocalDateTime.now(clock));
         workoutRepository.save(workout);
 
-        for (Exercise exercise : exerciseRepository.findByWorkoutId(id)) {
-            List<WorkoutSet> sets = workoutSetRepository.findByExerciseIdOrderByPositionAsc(exercise.getId());
-            workoutSetRepository.deleteAll(sets);
+        // Delete existing exercises (FK cascade removes sets)
+        for (Exercise exercise : exerciseRepository.findByWorkoutIdAndTelegramUserId(workoutId, telegramUserId)) {
+            workoutSetRepository.deleteAll(workoutSetRepository.findByExerciseIdAndTelegramUserIdOrderByPositionAsc(exercise.getId(), telegramUserId));
             exerciseRepository.deleteById(exercise.getId());
         }
         insertExercises(parsed, workout);
-        return requireDetails(id);
+        return requireDetails(telegramUserId, workoutId);
     }
 
     /**
      * Deletes a workout and all of its exercises and sets.
      */
     @Transactional
-    public void delete(long id) {
-        Workout workout = workoutRepository.findById(id)
-                .orElseThrow(() -> new WorkoutNotFoundException(id));
-        for (Exercise exercise : exerciseRepository.findByWorkoutId(workout.getId())) {
-            List<WorkoutSet> sets = workoutSetRepository.findByExerciseIdOrderByPositionAsc(exercise.getId());
+    public void delete(long telegramUserId, long workoutId) {
+        Workout workout = workoutRepository.findByIdAndTelegramUserId(workoutId, telegramUserId)
+                .orElseThrow(() -> new WorkoutNotFoundException(workoutId));
+        // FK cascade handles exercises and sets, but be explicit
+        for (Exercise exercise : exerciseRepository.findByWorkoutIdAndTelegramUserId(workout.getId(), telegramUserId)) {
+            List<WorkoutSet> sets = workoutSetRepository.findByExerciseIdAndTelegramUserIdOrderByPositionAsc(exercise.getId(), telegramUserId);
             workoutSetRepository.deleteAll(sets);
             exerciseRepository.deleteById(exercise.getId());
         }
@@ -143,19 +168,32 @@ public class WorkoutService {
         }
     }
 
-    private Optional<WorkoutDetails> findDetailsInternal(long id) {
-        return workoutRepository.findById(id).map(workout -> {
-            List<Exercise> exercises = exerciseRepository.findByWorkoutIdOrderByPositionAsc(id);
-            List<WorkoutDetails.ExerciseDetails> details = exercises.stream()
-                    .map(exercise -> new WorkoutDetails.ExerciseDetails(
-                            exercise.getName(),
-                            List.copyOf(workoutSetRepository.findByExerciseIdOrderByPositionAsc(exercise.getId()))))
-                    .toList();
-            return new WorkoutDetails(workout, details);
-        });
+    private LocalDateTime resolvePerformedAt(LocalDate workoutDate, LocalDateTime now) {
+        if (workoutDate != null) {
+            // User explicitly provided a date — use start of day
+            return workoutDate.atStartOfDay();
+        }
+        // No date provided — use current clock time
+        return now;
     }
 
-    private WorkoutDetails requireDetails(long id) {
-        return findDetailsInternal(id).orElseThrow(() -> new WorkoutNotFoundException(id));
+    private Optional<WorkoutDetails> buildDetails(Workout workout, long telegramUserId) {
+        List<Exercise> exercises = exerciseRepository
+                .findByWorkoutIdAndTelegramUserIdOrderByPositionAsc(workout.getId(), telegramUserId);
+        List<WorkoutDetails.ExerciseDetails> details = exercises.stream()
+                .map(exercise -> new WorkoutDetails.ExerciseDetails(
+                        exercise.getName(),
+                        List.copyOf(workoutSetRepository.findByExerciseIdAndTelegramUserIdOrderByPositionAsc(exercise.getId(), telegramUserId))))
+                .toList();
+        return Optional.of(new WorkoutDetails(workout, details));
+    }
+
+    private WorkoutDetails requireDetails(long telegramUserId, long id) {
+        return buildDetailsInternal(telegramUserId, id).orElseThrow(() -> new WorkoutNotFoundException(id));
+    }
+
+    private Optional<WorkoutDetails> buildDetailsInternal(long telegramUserId, long id) {
+        return workoutRepository.findByIdAndTelegramUserId(id, telegramUserId)
+                .flatMap(w -> buildDetails(w, telegramUserId));
     }
 }

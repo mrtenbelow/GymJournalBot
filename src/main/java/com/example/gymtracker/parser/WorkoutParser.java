@@ -1,6 +1,9 @@
 package com.example.gymtracker.parser;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -15,6 +18,7 @@ import org.springframework.stereotype.Component;
  *
  * <p>Input format:
  * <pre>
+ * [Дата: dd.MM.yyyy | Date: dd.MM.yyyy]
  * Bench press
  * 80 x 10
  * 80 x 8
@@ -27,6 +31,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class WorkoutParser {
+
+    private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("dd.MM.yyyy");
 
     /**
      * A strictly valid set line: {@code weight x repetitions} or {@code bw x repetitions}.
@@ -44,6 +50,18 @@ public class WorkoutParser {
     private static final Pattern SET_ATTEMPT = Pattern.compile(
             "(?i)^\\s*(\\d{1,6}(?:[.,]\\d{1,4})?|[xх×]|bw(?:\\s|$))|.*\\S\\s[xх×]\\s\\S");
 
+    /**
+     * Matches "Дата: dd.MM.yyyy" or "Date: dd.MM.yyyy" (case-insensitive).
+     */
+    private static final Pattern DATE_LINE_PATTERN = Pattern.compile(
+            "(?i)^\\s*(дата|date)\\s*:\\s*(\\d{2}\\.\\d{2}\\.\\d{4})\\s*$");
+
+    /**
+     * Regex for parsing a date in dd.MM.yyyy format.
+     */
+    private static final Pattern DATE_ONLY_PATTERN = Pattern.compile(
+            "(\\d{2})\\.(\\d{2})\\.(\\d{4})");
+
     public ParsedWorkout parse(String text) {
         if (text == null || text.isBlank()) {
             throw new WorkoutParseException("Workout is empty." + expectedFormat());
@@ -51,9 +69,12 @@ public class WorkoutParser {
 
         List<String> commentLines = new ArrayList<>();
         List<ParsedExercise> exercises = new ArrayList<>();
+        LocalDate workoutDate = null;
+        boolean dateFound = false;
 
         String currentName = null;
         List<ParsedSet> currentSets = null;
+        boolean exercisesStarted = false;
 
         for (String rawLine : text.split("\\R")) {
             String line = rawLine.trim();
@@ -65,6 +86,21 @@ public class WorkoutParser {
                 commentLines.add(line.substring(1).trim());
                 continue;
             }
+            // Check for date line only before first exercise
+            if (!exercisesStarted) {
+                LocalDate parsedDate = tryParseDateLine(line);
+                if (parsedDate != null) {
+                    if (dateFound) {
+                        throw new WorkoutParseException(
+                                "Multiple date lines found. Only one date is allowed."
+                                        + "\n\nExpected:\nДата: 25.11.2026\n\nexercise name\nweight x repetitions", line);
+                    }
+                    workoutDate = parsedDate;
+                    dateFound = true;
+                    continue;
+                }
+            }
+
             if (isSetAttempt(line)) {
                 if (currentName == null) {
                     throw new WorkoutParseException(
@@ -76,6 +112,7 @@ public class WorkoutParser {
                 currentName = finishExercise(exercises, currentName, currentSets);
                 currentName = normalizeName(line);
                 currentSets = new ArrayList<>();
+                exercisesStarted = true;
             }
         }
         finishExercise(exercises, currentName, currentSets);
@@ -85,7 +122,46 @@ public class WorkoutParser {
         }
 
         String comment = commentLines.isEmpty() ? null : String.join("\n", commentLines);
-        return new ParsedWorkout(comment, exercises);
+        return new ParsedWorkout(workoutDate, comment, exercises);
+    }
+
+    private LocalDate tryParseDateLine(String line) {
+        // Check if line starts with "Дата:" or "Date:" (case-insensitive)
+        String lowerLine = line.toLowerCase();
+        String datePrefix;
+        if (lowerLine.startsWith("дата:")) {
+            datePrefix = "дата:";
+        } else if (lowerLine.startsWith("date:")) {
+            datePrefix = "date:";
+        } else {
+            return null;
+        }
+        
+        // Extract the part after the prefix
+        String afterPrefix = line.substring(datePrefix.length()).trim();
+        
+        // Try to parse as dd.MM.yyyy
+        Matcher matcher = DATE_ONLY_PATTERN.matcher(afterPrefix);
+        if (!matcher.matches()) {
+            throw new WorkoutParseException(
+                    "Invalid date format:\n\n" + afterPrefix
+                            + "\n\nExpected:\nДата: 25.11.2026", line);
+        }
+        
+        try {
+            int day = Integer.parseInt(matcher.group(1));
+            int month = Integer.parseInt(matcher.group(2));
+            int year = Integer.parseInt(matcher.group(3));
+            return LocalDate.of(year, month, day);
+        } catch (DateTimeParseException e) {
+            throw new WorkoutParseException(
+                    "Invalid date format:\n\n" + afterPrefix
+                            + "\n\nExpected:\nДата: 25.11.2026", line);
+        } catch (java.time.DateTimeException e) {
+            throw new WorkoutParseException(
+                    "Invalid date format:\n\n" + afterPrefix
+                            + "\n\nExpected:\nДата: 25.11.2026", line);
+        }
     }
 
     private String finishExercise(List<ParsedExercise> exercises, String currentName, List<ParsedSet> currentSets) {
@@ -138,6 +214,6 @@ public class WorkoutParser {
     }
 
     private String expectedFormat() {
-        return "\n\nExpected:\nexercise name\nweight x repetitions";
+        return "\n\nExpected:\nДата: 25.11.2026\nexercise name\nweight x repetitions";
     }
 }

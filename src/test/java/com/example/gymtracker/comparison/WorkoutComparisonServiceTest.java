@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -29,9 +30,8 @@ class WorkoutComparisonServiceTest {
 
     private final ExerciseRepository exerciseRepository = mock(ExerciseRepository.class);
     private final WorkoutSetRepository workoutSetRepository = mock(WorkoutSetRepository.class);
-    private final WorkoutRepository workoutRepository = mock(WorkoutRepository.class);
     private final WorkoutComparisonService service =
-            new WorkoutComparisonService(exerciseRepository, workoutSetRepository, workoutRepository);
+            new WorkoutComparisonService(exerciseRepository, workoutSetRepository);
 
     private static final LocalDateTime CURRENT_DATE = LocalDateTime.of(2026, 9, 3, 9, 30);
     private static final LocalDateTime PREVIOUS_DATE = LocalDateTime.of(2026, 9, 1, 9, 30);
@@ -40,13 +40,15 @@ class WorkoutComparisonServiceTest {
     void previousOccurrenceOfExerciseIsFound() {
         WorkoutDetails current = workout(1, "Bench press", setWith(80, 10));
         Exercise previous = new Exercise(5L, 4L, "Bench press", 0);
-        Workout previousWorkout = new Workout(4L, PREVIOUS_DATE, null, PREVIOUS_DATE, PREVIOUS_DATE);
 
-        when(exerciseRepository.findPreviousByName("Bench press", 1L)).thenReturn(Optional.of(previous));
-        when(workoutSetRepository.findByExerciseIdOrderByPositionAsc(5L)).thenReturn(setWith(75, 10));
-        when(workoutRepository.findById(4L)).thenReturn(Optional.of(previousWorkout));
+        when(exerciseRepository.findPreviousByName(eq("Bench press"), eq(1L), anyLong(), eq(CURRENT_DATE), eq(1L)))
+                .thenReturn(Optional.of(previous));
+        when(exerciseRepository.findPreviousPerformedAt(eq("Bench press"), eq(1L), anyLong(), eq(CURRENT_DATE), eq(1L)))
+                .thenReturn(Optional.of(PREVIOUS_DATE));
+        when(workoutSetRepository.findByExerciseIdAndTelegramUserIdOrderByPositionAsc(eq(5L), anyLong()))
+                .thenReturn(setWith(75, 10));
 
-        ComparisonResult result = service.compare(current);
+        ComparisonResult result = service.compare(42L, current);
 
         ExerciseComparison comparison = result.comparisons().get(0);
         assertTrue(comparison.hasPrevious());
@@ -60,26 +62,29 @@ class WorkoutComparisonServiceTest {
     @Test
     void currentWorkoutIsExcludedFromPreviousSearch() {
         WorkoutDetails current = workout(7, "Bench press", setWith(80, 10));
-        when(exerciseRepository.findPreviousByName("Bench press", 7L)).thenReturn(Optional.empty());
+        when(exerciseRepository.findPreviousByName(eq("Bench press"), eq(7L), anyLong(), eq(CURRENT_DATE), eq(7L)))
+                .thenReturn(Optional.empty());
+        when(exerciseRepository.findPreviousPerformedAt(eq("Bench press"), eq(7L), anyLong(), eq(CURRENT_DATE), eq(7L)))
+                .thenReturn(Optional.empty());
 
-        service.compare(current);
+        service.compare(42L, current);
 
-        verify(exerciseRepository).findPreviousByName(eq("Bench press"), eq(7L));
+        verify(exerciseRepository).findPreviousByName(eq("Bench press"), eq(7L), anyLong(), eq(CURRENT_DATE), eq(7L));
     }
-@Test
+
+    @Test
     void comparisonSearchesPerExerciseNotByCalendarWorkout() {
-        // Workout 1 (01.09): Bench press + Squats
-        // Workout 2 (02.09): Bench press only
-        // Workout 3 (03.09): Squats only  -> previous Squats must come from workout 1
         WorkoutDetails current = workout(3, "Squats", setWith(110, 8));
         Exercise previousSquat = new Exercise(9L, 1L, "Squats", 0);
-        Workout workout1 = new Workout(1L, PREVIOUS_DATE, null, PREVIOUS_DATE, PREVIOUS_DATE);
 
-        when(exerciseRepository.findPreviousByName("Squats", 3L)).thenReturn(Optional.of(previousSquat));
-        when(workoutSetRepository.findByExerciseIdOrderByPositionAsc(9L)).thenReturn(setWith(100, 8));
-        when(workoutRepository.findById(1L)).thenReturn(Optional.of(workout1));
+        when(exerciseRepository.findPreviousByName(eq("Squats"), eq(3L), anyLong(), eq(CURRENT_DATE), eq(3L)))
+                .thenReturn(Optional.of(previousSquat));
+        when(exerciseRepository.findPreviousPerformedAt(eq("Squats"), eq(3L), anyLong(), eq(CURRENT_DATE), eq(3L)))
+                .thenReturn(Optional.of(PREVIOUS_DATE));
+        when(workoutSetRepository.findByExerciseIdAndTelegramUserIdOrderByPositionAsc(eq(9L), anyLong()))
+                .thenReturn(setWith(100, 8));
 
-        ComparisonResult result = service.compare(current);
+        ComparisonResult result = service.compare(42L, current);
 
         assertEquals(1, result.comparisons().size());
         ExerciseComparison comparison = result.comparisons().get(0);
@@ -91,9 +96,12 @@ class WorkoutComparisonServiceTest {
     @Test
     void noHistoryProducesFirstComparison() {
         WorkoutDetails current = workout(1, "Front squat", setWith(60, 10));
-        when(exerciseRepository.findPreviousByName("Front squat", 1L)).thenReturn(Optional.empty());
+        when(exerciseRepository.findPreviousByName(eq("Front squat"), eq(1L), anyLong(), eq(CURRENT_DATE), eq(1L)))
+                .thenReturn(Optional.empty());
+        when(exerciseRepository.findPreviousPerformedAt(eq("Front squat"), eq(1L), anyLong(), eq(CURRENT_DATE), eq(1L)))
+                .thenReturn(Optional.empty());
 
-        ComparisonResult result = service.compare(current);
+        ComparisonResult result = service.compare(42L, current);
 
         ExerciseComparison comparison = result.comparisons().get(0);
         assertFalse(comparison.hasPrevious());
@@ -108,9 +116,12 @@ class WorkoutComparisonServiceTest {
                 "Bench press", setWith(80, 10),
                 "Pull-ups", bwSet(10));
 
-        when(exerciseRepository.findPreviousByName(anyString(), anyLong())).thenReturn(Optional.empty());
+        when(exerciseRepository.findPreviousByName(anyString(), anyLong(), anyLong(), any(), anyLong()))
+                .thenReturn(Optional.empty());
+        when(exerciseRepository.findPreviousPerformedAt(anyString(), anyLong(), anyLong(), any(), anyLong()))
+                .thenReturn(Optional.empty());
 
-        ComparisonResult result = service.compare(current);
+        ComparisonResult result = service.compare(42L, current);
 
         assertEquals(2, result.comparisons().size());
         assertEquals(List.of("Bench press", "Pull-ups"),
@@ -118,7 +129,7 @@ class WorkoutComparisonServiceTest {
     }
 
     private WorkoutDetails workout(long id, Object... nameAndSets) {
-        Workout workout = new Workout(id, CURRENT_DATE, null, CURRENT_DATE, CURRENT_DATE);
+        Workout workout = new Workout(id, 42L, CURRENT_DATE, null, CURRENT_DATE, CURRENT_DATE);
         List<WorkoutDetails.ExerciseDetails> exercises = new java.util.ArrayList<>();
         for (int i = 0; i < nameAndSets.length; i += 2) {
             @SuppressWarnings("unchecked")

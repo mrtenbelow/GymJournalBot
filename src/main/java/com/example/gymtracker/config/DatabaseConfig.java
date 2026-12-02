@@ -1,5 +1,6 @@
 package com.example.gymtracker.config;
 
+import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.convert.converter.Converter;
@@ -10,6 +11,7 @@ import org.springframework.data.jdbc.core.dialect.JdbcDialect;
 import org.springframework.data.jdbc.core.dialect.JdbcH2Dialect;
 
 import java.time.Clock;
+import java.time.ZoneId;
 import java.util.List;
 
 /**
@@ -26,27 +28,23 @@ import java.util.List;
 @Configuration
 public class DatabaseConfig {
 
+    private final GymProperties gymProperties;
+
+    public DatabaseConfig(GymProperties gymProperties) {
+        this.gymProperties = gymProperties;
+    }
+
     @Bean
     public Clock clock() {
-        return Clock.systemDefaultZone();
+        ZoneId zoneId = gymProperties.getTimeZone() != null
+                ? ZoneId.of(gymProperties.getTimeZone())
+                : ZoneId.systemDefault();
+        return Clock.system(zoneId);
     }
 
     @Bean
     public JdbcDialect jdbcDialect() {
         return new SQLiteDialect();
-    }
-
-    /**
-     * Custom converters for Spring Data JDBC + SQLite.
-     * SQLite stores booleans as INTEGER (0/1), so we need explicit converters
-     * to map between Java {@code boolean} and SQLite {@code Integer}.
-     */
-    @Bean
-    public JdbcCustomConversions jdbcCustomConversions() {
-        return new JdbcCustomConversions(List.of(
-                new IntegerToBooleanConverter(),
-                new BooleanToIntegerConverter()
-        ));
     }
 
     /**
@@ -57,6 +55,19 @@ public class DatabaseConfig {
     private static class SQLiteDialect extends JdbcH2Dialect {
         // H2Dialect already implements JdbcDialect and provides the necessary
         // LimitClause, LockClause, and ArraySupport defaults that SQLite supports.
+    }
+
+    /**
+     * Converters for Spring Data JDBC + SQLite.
+     * SQLite stores booleans as INTEGER (0/1), so we need explicit converters
+     * to map between Java {@code boolean} and SQLite {@code Integer}.
+     */
+    @Bean
+    public JdbcCustomConversions jdbcCustomConversions() {
+        return new JdbcCustomConversions(List.of(
+                new IntegerToBooleanConverter(),
+                new BooleanToIntegerConverter()
+        ));
     }
 
     @ReadingConverter

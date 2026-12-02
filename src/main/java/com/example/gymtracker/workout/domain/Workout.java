@@ -20,6 +20,9 @@ public class Workout {
     @Id
     private Long id;
 
+    /** Telegram user ID that owns this workout. */
+    private Long telegramUserId;
+
     /** Date/time the workout was actually done. */
     private LocalDateTime performedAt;
 

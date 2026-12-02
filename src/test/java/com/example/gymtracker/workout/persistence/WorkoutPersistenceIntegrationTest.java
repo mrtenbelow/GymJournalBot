@@ -17,7 +17,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
-import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -32,9 +32,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:sqlite:target/gym-it.db",
-        "spring.sql.init.mode=always"
+        "spring.sql.init.mode=always",
+        "telegram.allowed-user-ids=42,99"
 })
 class WorkoutPersistenceIntegrationTest {
+
+    private static final long TEST_USER_ID = 42L;
 
     @Autowired
     private WorkoutService workoutService;
@@ -72,11 +75,11 @@ class WorkoutPersistenceIntegrationTest {
 
     @Test
     void workoutWithExercisesAndSetsIsPersistedAndReadBack() {
-        WorkoutDetails saved = createWorkout(testWorkout());
+        WorkoutDetails saved = createWorkout(TEST_USER_ID, testWorkout());
 
-        WorkoutDetails loaded = workoutService.findById(saved.workout().getId()).orElseThrow();
+        WorkoutDetails loaded = workoutService.findById(TEST_USER_ID, saved.workout().getId()).orElseThrow();
 
-        assertEquals(LocalDateTime.of(2026, 9, 3, 9, 0), loaded.workout().getPerformedAt());
+        assertEquals(LocalDateTime.of(2026, 9, 3, 0, 0), loaded.workout().getPerformedAt());
         assertEquals("Bench day", loaded.workout().getComment());
         assertEquals("Bench press", loaded.exercises().get(0).name());
         assertEquals(3, loaded.exercises().get(0).sets().size());
@@ -99,7 +102,7 @@ class WorkoutPersistenceIntegrationTest {
 
     @Test
     void deletingWorkoutCascadesToExercisesAndSets() {
-        WorkoutDetails saved = createWorkout(testWorkout());
+        WorkoutDetails saved = createWorkout(TEST_USER_ID, testWorkout());
         long workoutId = saved.workout().getId();
 
         workoutRepository.deleteById(workoutId);
@@ -111,26 +114,27 @@ class WorkoutPersistenceIntegrationTest {
 
     @Test
     void deleteViaServiceRemovesEverything() {
-        WorkoutDetails saved = createWorkout(testWorkout());
+        WorkoutDetails saved = createWorkout(TEST_USER_ID, testWorkout());
         long workoutId = saved.workout().getId();
 
-        workoutService.delete(workoutId);
+        workoutService.delete(TEST_USER_ID, workoutId);
 
-        assertTrue(workoutService.findById(workoutId).isEmpty());
+        assertTrue(workoutService.findById(TEST_USER_ID, workoutId).isEmpty());
         assertEquals(0, count("workout_exercise"));
         assertEquals(0, count("workout_set"));
     }
-@Test
+
+    @Test
     void updateReplacesContentAndPreservesOriginalDate() {
-        WorkoutDetails saved = createWorkout(testWorkout());
+        WorkoutDetails saved = createWorkout(TEST_USER_ID, testWorkout());
         long workoutId = saved.workout().getId();
         LocalDateTime originalDate = saved.workout().getPerformedAt();
 
-        ParsedWorkout corrected = new ParsedWorkout("Edited note",
+        ParsedWorkout corrected = new ParsedWorkout(null, "Edited note",
                 List.of(new ParsedExercise("Incline press",
                         List.of(new ParsedSet(new BigDecimal("60"), false, 8)))));
 
-        WorkoutDetails updated = workoutService.update(workoutId, corrected);
+        WorkoutDetails updated = workoutService.update(TEST_USER_ID, workoutId, corrected);
 
         assertEquals(workoutId, updated.workout().getId());
         assertEquals(originalDate, updated.workout().getPerformedAt(),
@@ -145,59 +149,83 @@ class WorkoutPersistenceIntegrationTest {
 
     @Test
     void listRecentOrdersNewestFirst() {
-        createWorkoutAt("Bench press", "80 x 10", LocalDateTime.of(2026, 9, 1, 9, 0));
-        createWorkoutAt("Bench press", "82.5 x 10", LocalDateTime.of(2026, 9, 3, 9, 0));
+        createWorkoutAt(TEST_USER_ID, "Bench press", "80 x 10", LocalDateTime.of(2026, 9, 1, 9, 0));
+        createWorkoutAt(TEST_USER_ID, "Bench press", "82.5 x 10", LocalDateTime.of(2026, 9, 3, 9, 0));
 
-        List<WorkoutSummary> recent = workoutService.listRecent(10);
+        List<WorkoutSummary> recent = workoutService.listRecent(TEST_USER_ID, 10);
 
         assertEquals(2, recent.size());
-        assertEquals(LocalDateTime.of(2026, 9, 3, 9, 0), recent.get(0).performedAt());
-        assertEquals(LocalDateTime.of(2026, 9, 1, 9, 0), recent.get(1).performedAt());
+        assertEquals(LocalDateTime.of(2026, 9, 3, 0, 0), recent.get(0).performedAt());
+        assertEquals(LocalDateTime.of(2026, 9, 1, 0, 0), recent.get(1).performedAt());
         assertEquals(List.of("Bench press"), recent.get(0).exerciseNames());
     }
 
     @Test
     void exerciseHistoryReturnsAllOccurrencesNewestFirst() {
-        createWorkoutAt("Bench press", "75 x 10", LocalDateTime.of(2026, 9, 1, 9, 0));
-        createWorkoutAt("Bench press", "80 x 10", LocalDateTime.of(2026, 9, 3, 9, 0));
-        createWorkoutAt("Squats", "120 x 5", LocalDateTime.of(2026, 9, 2, 9, 0));
+        createWorkoutAt(TEST_USER_ID, "Bench press", "75 x 10", LocalDateTime.of(2026, 9, 1, 9, 0));
+        createWorkoutAt(TEST_USER_ID, "Bench press", "80 x 10", LocalDateTime.of(2026, 9, 3, 9, 0));
+        createWorkoutAt(TEST_USER_ID, "Squats", "120 x 5", LocalDateTime.of(2026, 9, 2, 9, 0));
 
-        var history = workoutService.exerciseHistory("bench");
+        var history = workoutService.exerciseHistory(TEST_USER_ID, "bench");
 
         assertEquals(2, history.size());
         assertEquals(new BigDecimal("80"), history.get(0).sets().get(0).getWeight());
-        assertEquals(LocalDateTime.of(2026, 9, 3, 9, 0), history.get(0).performedAt());
+        assertEquals(LocalDateTime.of(2026, 9, 3, 0, 0), history.get(0).performedAt());
         assertEquals(new BigDecimal("75"), history.get(1).sets().get(0).getWeight());
+        assertEquals(LocalDateTime.of(2026, 9, 1, 0, 0), history.get(1).performedAt());
     }
 
     @Test
     void comparisonFindsPreviousOccurrenceOfTheExercise() {
-        createWorkoutAt("Bench press", "75 x 10", LocalDateTime.of(2026, 8, 25, 9, 0));
-        createWorkoutAt("Squats", "120 x 5", LocalDateTime.of(2026, 8, 26, 9, 0));
-        WorkoutDetails second = createWorkoutAt("Bench press", "80 x 10", LocalDateTime.of(2026, 9, 3, 9, 0));
+        createWorkoutAt(TEST_USER_ID, "Bench press", "75 x 10", LocalDateTime.of(2026, 8, 25, 9, 0));
+        createWorkoutAt(TEST_USER_ID, "Squats", "120 x 5", LocalDateTime.of(2026, 8, 26, 9, 0));
+        WorkoutDetails second = createWorkoutAt(TEST_USER_ID, "Bench press", "80 x 10", LocalDateTime.of(2026, 9, 3, 9, 0));
 
-        var result = comparisonService.compare(second);
+        var result = comparisonService.compare(TEST_USER_ID, second);
 
         var bench = result.comparisons().stream()
                 .filter(c -> c.name().equals("Bench press")).findFirst().orElseThrow();
         assertTrue(bench.hasPrevious());
         assertEquals(new BigDecimal("75"), bench.previousSets().get(0).getWeight());
-        // the previous occurrence is the workout that ran this exercise (25.08),
-        // not the most recent calendar workout (26.08 Squats)
-        assertEquals(LocalDateTime.of(2026, 8, 25, 9, 0), bench.previousPerformedAt());
+        assertEquals(LocalDateTime.of(2026, 8, 25, 0, 0), bench.previousPerformedAt());
     }
 
-    private WorkoutDetails createWorkout(ParsedWorkout parsed) {
-        return workoutService.create(parsed, Instant.parse("2026-09-03T09:00:00Z"));
+    @Test
+    void multiUserIsolation() {
+        long userA = 42L;
+        long userB = 99L;
+
+        createWorkoutAt(userA, "Bench press", "80 x 10", LocalDateTime.of(2026, 9, 3, 9, 0));
+        createWorkoutAt(userB, "Bench press", "85 x 10", LocalDateTime.of(2026, 9, 3, 9, 0));
+
+        // A's list doesn't contain B's workout
+        List<WorkoutSummary> aRecent = workoutService.listRecent(userA, 10);
+        assertEquals(1, aRecent.size());
+        assertEquals("Bench press", aRecent.get(0).exerciseNames().get(0));
+
+        // B's list doesn't contain A's workout
+        List<WorkoutSummary> bRecent = workoutService.listRecent(userB, 10);
+        assertEquals(1, bRecent.size());
+
+        // A's exercise history doesn't contain B's data
+        var aHistory = workoutService.exerciseHistory(userA, "bench");
+        assertEquals(1, aHistory.size());
+        assertEquals(new BigDecimal("80"), aHistory.get(0).sets().get(0).getWeight());
+
+        // A can't find B's workout
+        assertTrue(workoutService.findById(userA, aRecent.get(0).id() + 1).isEmpty());
     }
 
-    private WorkoutDetails createWorkoutAt(String name, String setLine, LocalDateTime performedAt) {
-        return workoutService.create(singleExercise(name, setLine),
-                performedAt.toInstant(java.time.ZoneOffset.UTC));
+    private WorkoutDetails createWorkout(long telegramUserId, ParsedWorkout parsed) {
+        return workoutService.create(telegramUserId, parsed, LocalDate.of(2026, 9, 3));
+    }
+
+    private WorkoutDetails createWorkoutAt(long telegramUserId, String name, String setLine, LocalDateTime performedAt) {
+        return workoutService.create(telegramUserId, singleExercise(name, setLine), performedAt.toLocalDate());
     }
 
     private ParsedWorkout testWorkout() {
-        return new ParsedWorkout("Bench day",
+        return new ParsedWorkout(null, "Bench day",
                 List.of(new ParsedExercise("Bench press",
                                 List.of(new ParsedSet(new BigDecimal("80"), false, 10),
                                         new ParsedSet(new BigDecimal("80"), false, 8),
@@ -210,12 +238,12 @@ class WorkoutPersistenceIntegrationTest {
         String[] parts = setLine.split("\\s+x\\s+");
         BigDecimal weight = "bw".equalsIgnoreCase(parts[0]) ? null : new BigDecimal(parts[0]);
         boolean bodyweight = weight == null;
-        return new ParsedWorkout(null,
+        return new ParsedWorkout(null, null,
                 List.of(new ParsedExercise(name,
                         List.of(new ParsedSet(weight, bodyweight, Integer.parseInt(parts[1]))))));
     }
 
     private long count(String table) {
-        return (Long) jdbcTemplate.queryForMap("SELECT COUNT(*) AS c FROM " + table).get("c");
+        return (Integer) jdbcTemplate.queryForMap("SELECT COUNT(*) AS c FROM " + table).get("c");
     }
 }

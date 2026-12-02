@@ -18,21 +18,16 @@ import java.util.List;
 public class WorkoutFormatter {
 
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy");
-    private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm");
     private static final String TIMES = "x";
 
     public String formatDate(LocalDateTime dateTime) {
         return DATE.format(dateTime);
     }
 
-    public String formatDateTime(LocalDateTime dateTime) {
-        return DATE_TIME.format(dateTime);
-    }
-
     /**
      * Full workout representation, e.g.:
      * <pre>
-     * 03.09.2026 14:35
+     * Дата: 03.09.2026
      *
      * Bench press
      * 80 x 10
@@ -47,7 +42,7 @@ public class WorkoutFormatter {
     public String formatFull(WorkoutDetails details) {
         Workout workout = details.workout();
         StringBuilder sb = new StringBuilder();
-        sb.append(formatDateTime(workout.getPerformedAt())).append("\n");
+        sb.append("Дата: ").append(formatDate(workout.getPerformedAt())).append("\n");
 
         List<WorkoutDetails.ExerciseDetails> exercises = details.exercises();
         for (int i = 0; i < exercises.size(); i++) {

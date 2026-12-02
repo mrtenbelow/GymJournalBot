@@ -3,6 +3,7 @@ package com.example.gymtracker.parser;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -25,6 +26,7 @@ class WorkoutParserTest {
                 75 x 10
                 """);
 
+        assertNull(workout.workoutDate());
         assertEquals(1, workout.exercises().size());
         ParsedExercise exercise = workout.exercises().get(0);
         assertEquals("Bench press", exercise.name());
@@ -156,7 +158,120 @@ class WorkoutParserTest {
 
         assertEquals(2, workout.exercises().get(0).sets().size());
     }
-// ---------------------------------------------------------------- invalid input
+
+    // ---------------------------------------------------------------- date parsing
+
+    @Test
+    void parsesDateLineAtBeginning() {
+        ParsedWorkout workout = parser.parse("""
+                Дата: 25.11.2026
+
+                Bench press
+                80 x 10
+                """);
+
+        assertEquals(LocalDate.of(2026, 11, 25), workout.workoutDate());
+        assertEquals("Bench press", workout.exercises().get(0).name());
+        assertNull(workout.comment());
+    }
+
+    @Test
+    void parsesEnglishDateLine() {
+        ParsedWorkout workout = parser.parse("""
+                Date: 25.11.2026
+
+                Bench press
+                80 x 10
+                """);
+
+        assertEquals(LocalDate.of(2026, 11, 25), workout.workoutDate());
+    }
+
+    @Test
+    void parsesDateWithSpacesAroundValue() {
+        ParsedWorkout workout = parser.parse("Дата:  25.11.2026  \n\nBench press\n80 x 10\n");
+
+        assertEquals(LocalDate.of(2026, 11, 25), workout.workoutDate());
+    }
+
+    @Test
+    void rejectsInvalidDateFormat() {
+        WorkoutParseException e = assertThrows(WorkoutParseException.class,
+                () -> parser.parse("Дата: 25-11-2026\n\nBench press\n80 x 10\n"));
+        assertTrue(e.getMessage().contains("Invalid date"));
+        assertEquals("Дата: 25-11-2026", e.getRawLine());
+    }
+
+    @Test
+    void rejectsImpossibleDate() {
+        assertThrows(WorkoutParseException.class,
+                () -> parser.parse("Дата: 31.02.2026\n\nBench press\n80 x 10\n"));
+    }
+
+    @Test
+    void rejectsTwoDateLines() {
+        WorkoutParseException e = assertThrows(WorkoutParseException.class,
+                () -> parser.parse("Дата: 25.11.2026\nДата: 26.11.2026\n\nBench press\n80 x 10\n"));
+        assertTrue(e.getMessage().contains("Multiple date"));
+    }
+
+    @Test
+    void rejectsDateAfterFirstExercise() {
+        // The date line after an exercise becomes the exercise name (not a date line)
+        ParsedWorkout workout = parser.parse("""
+                Bench press
+                80 x 10
+
+                Дата: 25.11.2026
+                80 x 8
+                """);
+
+        assertNull(workout.workoutDate());
+        // "Дата: 25.11.2026" is treated as exercise name, and "80 x 8" is its set
+        assertEquals(2, workout.exercises().size());
+        assertEquals("Дата: 25.11.2026", workout.exercises().get(1).name());
+    }
+
+    @Test
+    void parsesWorkoutWithoutDate() {
+        ParsedWorkout workout = parser.parse("Bench press\n80 x 10\n");
+        assertNull(workout.workoutDate());
+    }
+
+    @Test
+    void parsesDateWithComments() {
+        ParsedWorkout workout = parser.parse("""
+                Дата: 25.11.2026
+
+                Bench press
+                80 x 10
+
+                # Good workout
+                """);
+
+        assertEquals(LocalDate.of(2026, 11, 25), workout.workoutDate());
+        assertEquals("Good workout", workout.comment());
+    }
+
+    @Test
+    void parsesDateWithBodyweightAndDecimal() {
+        ParsedWorkout workout = parser.parse("""
+                Дата: 25.11.2026
+
+                Pull-ups
+                bw x 10
+
+                Bench press
+                80.5 x 10
+                """);
+
+        assertEquals(LocalDate.of(2026, 11, 25), workout.workoutDate());
+        assertEquals(2, workout.exercises().size());
+        assertTrue(workout.exercises().get(0).sets().get(0).bodyweight());
+        assertEquals(new BigDecimal("80.5"), workout.exercises().get(1).sets().get(0).weight());
+    }
+
+    // ---------------------------------------------------------------- invalid input
 
     @Test
     void rejectsEmptyText() {

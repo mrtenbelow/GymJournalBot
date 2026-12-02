@@ -3,8 +3,6 @@ package com.example.gymtracker.telegram.command;
 import com.example.gymtracker.telegram.TelegramGateway;
 import com.example.gymtracker.telegram.formatter.WorkoutFormatter;
 import com.example.gymtracker.workout.application.WorkoutService;
-import lombok.extern.slf4j.Slf4j;
-import org.slf4j.Logger;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 
@@ -36,16 +34,14 @@ public class ExerciseCommandHandler implements CommandHandler {
     }
 
     @Override
-    public void handle(Message message, String arguments) {
+    public void handle(Message message, String arguments, long telegramUserId) {
         long chatId = message.getChat().getId();
         String name = arguments == null ? "" : arguments.strip();
-
-
 
         if (name.isEmpty()) {
             gateway.sendText(chatId, "Usage:\n/exercise <name>\n\nExample:\n/exercise Bench press");
             return;
         }
-        gateway.sendText(chatId, workoutFormatter.formatExerciseHistory(name, workoutService.exerciseHistory(name)));
+        gateway.sendText(chatId, workoutFormatter.formatExerciseHistory(name, workoutService.exerciseHistory(telegramUserId, name)));
     }
 }
