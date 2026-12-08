@@ -84,27 +84,31 @@ public class WorkoutService {
     public List<ExerciseHistoryEntry> exerciseHistory(long telegramUserId, String name) {
         String pattern = name == null ? "" : name.trim();
         List<Exercise> exercises = exerciseRepository.findByNameContainingIgnoreCaseAndTelegramUserId(pattern, telegramUserId);
-        
-        // Group by workout and sort workouts by performedAt desc
-        java.util.LinkedHashMap<Long, Exercise> workoutExercises = new java.util.LinkedHashMap<>();
+
+        // Group exercises by workoutId, preserving duplicates
+        java.util.LinkedHashMap<Long, List<Exercise>> workoutExercises = new java.util.LinkedHashMap<>();
         for (Exercise ex : exercises) {
-            workoutExercises.putIfAbsent(ex.getWorkoutId(), ex);
+            workoutExercises.computeIfAbsent(ex.getWorkoutId(), k -> new java.util.ArrayList<>()).add(ex);
         }
-        
-        // Get workout dates for sorting
+
+        // Get workout dates for sorting, with id as tie-breaker
         List<Workout> workouts = workoutExercises.values().stream()
-                .map(ex -> workoutRepository.findByIdAndTelegramUserId(ex.getWorkoutId(), telegramUserId))
-                .filter(Optional::isPresent)
-                .map(Optional::get)
-                .sorted((a, b) -> b.getPerformedAt().compareTo(a.getPerformedAt()))
+                .flatMap(list -> workoutRepository.findByIdAndTelegramUserId(list.get(0).getWorkoutId(), telegramUserId).stream())
+                .sorted((a, b) -> {
+                    int cmp = b.getPerformedAt().compareTo(a.getPerformedAt());
+                    return cmp != 0 ? cmp : Long.compare(a.getId(), b.getId());
+                })
                 .toList();
-        
+
         return workouts.stream()
                 .map(workout -> {
-                    Exercise exercise = workoutExercises.get(workout.getId());
-                    List<WorkoutSet> sets = workoutSetRepository
-                            .findByExerciseIdAndTelegramUserIdOrderByPositionAsc(exercise.getId(), telegramUserId);
-                    return new ExerciseHistoryEntry(workout.getPerformedAt(), sets);
+                    List<Exercise> exerciseList = workoutExercises.get(workout.getId());
+                    List<WorkoutSet> allSets = new java.util.ArrayList<>();
+                    for (Exercise ex : exerciseList) {
+                        allSets.addAll(workoutSetRepository
+                                .findByExerciseIdAndTelegramUserIdOrderByPositionAsc(ex.getId(), telegramUserId));
+                    }
+                    return new ExerciseHistoryEntry(workout.getPerformedAt(), allSets);
                 })
                 .toList();
     }

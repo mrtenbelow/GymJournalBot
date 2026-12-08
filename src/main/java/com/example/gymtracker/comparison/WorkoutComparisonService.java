@@ -1,15 +1,15 @@
 package com.example.gymtracker.comparison;
 
-import com.example.gymtracker.workout.domain.Exercise;
 import com.example.gymtracker.workout.domain.WorkoutDetails;
 import com.example.gymtracker.workout.domain.WorkoutSet;
-import com.example.gymtracker.workout.persistence.ExerciseRepository;
 import com.example.gymtracker.workout.persistence.WorkoutSetRepository;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -19,12 +19,12 @@ import java.util.Optional;
 @Service
 public class WorkoutComparisonService {
 
-    private final ExerciseRepository exerciseRepository;
+    private final JdbcTemplate jdbcTemplate;
     private final WorkoutSetRepository workoutSetRepository;
 
-    public WorkoutComparisonService(ExerciseRepository exerciseRepository,
+    public WorkoutComparisonService(JdbcTemplate jdbcTemplate,
                                     WorkoutSetRepository workoutSetRepository) {
-        this.exerciseRepository = exerciseRepository;
+        this.jdbcTemplate = jdbcTemplate;
         this.workoutSetRepository = workoutSetRepository;
     }
 
@@ -36,38 +36,64 @@ public class WorkoutComparisonService {
     public ComparisonResult compare(long telegramUserId, WorkoutDetails current) {
         WorkoutDetails.ExerciseDetails[] exerciseDetailsArr = current.exercises().toArray(new WorkoutDetails.ExerciseDetails[0]);
         List<ExerciseComparison> comparisons = new ArrayList<>();
-        
+
         for (WorkoutDetails.ExerciseDetails exerciseDetails : exerciseDetailsArr) {
-            LocalDateTime currentPerformedAt = current.workout().getPerformedAt();
             long currentWorkoutId = current.workout().getId();
-            
-            // Get the previous performed_at first
-            Optional<LocalDateTime> previousPerformedAtOpt = exerciseRepository.findPreviousPerformedAt(
+            LocalDateTime currentPerformedAt = current.workout().getPerformedAt();
+
+            Optional<PreviousExercise> previous = findPreviousExercise(
                     exerciseDetails.name(),
                     currentWorkoutId,
                     telegramUserId,
                     currentPerformedAt,
                     currentWorkoutId);
 
-            // Get the previous exercise for its sets
-            Optional<Exercise> previousExercise = exerciseRepository.findPreviousByName(
-                    exerciseDetails.name(),
-                    currentWorkoutId,
-                    telegramUserId,
-                    currentPerformedAt,
-                    currentWorkoutId);
-
-            LocalDateTime previousPerformedAt = previousPerformedAtOpt.orElse(null);
+            LocalDateTime previousPerformedAt = null;
             List<WorkoutSet> previousSets = List.of();
-            if (previousExercise.isPresent()) {
-                Exercise previous = previousExercise.get();
+            if (previous.isPresent()) {
+                PreviousExercise entry = previous.get();
+                previousPerformedAt = entry.performedAt();
                 previousSets = workoutSetRepository.findByExerciseIdAndTelegramUserIdOrderByPositionAsc(
-                        previous.getId(), telegramUserId);
+                        entry.exerciseId(), telegramUserId);
             }
             
             comparisons.add(new ExerciseComparison(exerciseDetails.name(), exerciseDetails.sets(),
                     previousPerformedAt, previousSets));
         }
         return new ComparisonResult(current, comparisons);
+    }
+
+    private record PreviousExercise(long exerciseId, LocalDateTime performedAt) {}
+
+    private Optional<PreviousExercise> findPreviousExercise(String name, long workoutId,
+                                                            long telegramUserId,
+                                                            LocalDateTime currentPerformedAt,
+                                                            long currentWorkoutId) {
+        String sql = """
+                SELECT we.id AS exercise_id, w.performed_at
+                FROM workout_exercise we
+                JOIN workout w ON we.workout_id = w.id
+                WHERE LOWER(TRIM(we.name)) = LOWER(TRIM(?))
+                  AND w.telegram_user_id = ?
+                  AND we.workout_id <> ?
+                  AND (
+                      w.performed_at < ?
+                      OR (
+                          w.performed_at = ?
+                          AND w.id < ?
+                      )
+                  )
+                ORDER BY w.performed_at DESC, w.id DESC
+                LIMIT 1
+                """;
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql, name, telegramUserId,
+                workoutId, currentPerformedAt, currentPerformedAt, currentWorkoutId);
+        if (rows.isEmpty()) {
+            return Optional.empty();
+        }
+        Map<String, Object> row = rows.get(0);
+        return Optional.of(new PreviousExercise(
+                ((Number) row.get("exercise_id")).longValue(),
+                (LocalDateTime) row.get("performed_at")));
     }
 }

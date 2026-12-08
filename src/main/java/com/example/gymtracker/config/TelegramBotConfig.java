@@ -32,7 +32,8 @@ public class TelegramBotConfig {
     public TelegramClient telegramClient(TelegramProperties properties) {
         String token = this.botToken;
         if (token == null || token.isBlank()) {
-            return new OkHttpTelegramClient("dummy-token-for-testing");
+            throw new IllegalStateException(
+                    "Telegram bot token is not configured. Set TELEGRAM_BOT_TOKEN environment variable.");
         }
         return new OkHttpTelegramClient(token);
     }

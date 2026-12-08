@@ -134,6 +134,9 @@ public class TelegramUpdateHandler {
     }
 
     private void handleMessage(Message message, long telegramUserId) {
+        if (!"private".equals(message.getChat().getType())) {
+            return;
+        }
         long chatId = message.getChat().getId();
         try {
             String text = message.getText();
@@ -187,6 +190,11 @@ public class TelegramUpdateHandler {
             gateway.sendText(chatId, HELP_TEXT);
             return;
         }
+        if ("/cancel".equals(command)) {
+            boolean wasActive = editSessionStore.clear(chatId, telegramUserId);
+            gateway.sendText(chatId, wasActive ? "Editing cancelled." : "No active editing session.");
+            return;
+        }
         for (CommandHandler handler : commandHandlers) {
             if (handler.supports(command)) {
                 handler.handle(message, arguments.strip(), telegramUserId);
@@ -197,6 +205,13 @@ public class TelegramUpdateHandler {
     }
 
     private void handleCallback(CallbackQuery callbackQuery, long telegramUserId) {
+        try {
+            if (!"private".equals(callbackQuery.getMessage().getChat().getType())) {
+                return;
+            }
+        } catch (Exception e) {
+            return;
+        }
         long chatId = callbackChatId(callbackQuery);
         answerCallback(callbackQuery);
 

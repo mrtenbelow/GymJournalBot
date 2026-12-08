@@ -1,5 +1,7 @@
 package com.example.gymtracker.config;
 
+import com.example.gymtracker.comparison.ExerciseWithPerformedAt;
+import com.example.gymtracker.workout.domain.Exercise;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -11,8 +13,10 @@ import org.springframework.data.jdbc.core.dialect.JdbcDialect;
 import org.springframework.data.jdbc.core.dialect.JdbcH2Dialect;
 
 import java.time.Clock;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Database/application time configuration.
@@ -66,7 +70,8 @@ public class DatabaseConfig {
     public JdbcCustomConversions jdbcCustomConversions() {
         return new JdbcCustomConversions(List.of(
                 new IntegerToBooleanConverter(),
-                new BooleanToIntegerConverter()
+                new BooleanToIntegerConverter(),
+                new ExerciseWithPerformedAtConverter()
         ));
     }
 
@@ -83,6 +88,21 @@ public class DatabaseConfig {
         @Override
         public Integer convert(Boolean source) {
             return source != null && source ? 1 : 0;
+        }
+    }
+
+    @ReadingConverter
+    static class ExerciseWithPerformedAtConverter implements Converter<Map<String, Object>, ExerciseWithPerformedAt> {
+        @Override
+        public ExerciseWithPerformedAt convert(Map<String, Object> source) {
+            Exercise exercise = new Exercise(
+                    ((Number) source.get("exercise_id")).longValue(),
+                    ((Number) source.get("workout_id")).longValue(),
+                    (String) source.get("name"),
+                    ((Number) source.get("position")).intValue()
+            );
+            LocalDateTime performedAt = (LocalDateTime) source.get("performed_at");
+            return new ExerciseWithPerformedAt(exercise, performedAt);
         }
     }
 }

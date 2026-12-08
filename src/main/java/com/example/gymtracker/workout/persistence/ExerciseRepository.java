@@ -1,5 +1,6 @@
 package com.example.gymtracker.workout.persistence;
 
+import com.example.gymtracker.comparison.ExerciseWithPerformedAt;
 import com.example.gymtracker.workout.domain.Exercise;
 import org.springframework.data.jdbc.repository.query.Query;
 import org.springframework.data.repository.CrudRepository;
@@ -88,6 +89,35 @@ public interface ExerciseRepository extends CrudRepository<Exercise, Long> {
                                                      @Param("telegramUserId") long telegramUserId,
                                                      @Param("currentPerformedAt") LocalDateTime currentPerformedAt,
                                                      @Param("currentWorkoutId") long currentWorkoutId);
+
+    /**
+     * Finds the most recent previous occurrence of an exercise and returns both
+     * the exercise row and its workout's performed_at in a single query.
+     */
+    @Query("""
+            SELECT we.id AS exercise_id, we.workout_id, we.name, we.position,
+                   w.performed_at
+            FROM workout_exercise we
+            JOIN workout w ON we.workout_id = w.id
+            WHERE LOWER(TRIM(we.name)) = LOWER(TRIM(:name))
+              AND w.telegram_user_id = :telegramUserId
+              AND we.workout_id <> :workoutId
+              AND (
+                  w.performed_at < :currentPerformedAt
+                  OR (
+                      w.performed_at = :currentPerformedAt
+                      AND w.id < :currentWorkoutId
+                  )
+              )
+            ORDER BY w.performed_at DESC, w.id DESC
+            LIMIT 1
+            """)
+    Optional<ExerciseWithPerformedAt> findPreviousWithPerformedAt(
+            @Param("name") String name,
+            @Param("workoutId") long workoutId,
+            @Param("telegramUserId") long telegramUserId,
+            @Param("currentPerformedAt") LocalDateTime currentPerformedAt,
+            @Param("currentWorkoutId") long currentWorkoutId);
 
     /**
      * All occurrences of an exercise whose name contains the given pattern
