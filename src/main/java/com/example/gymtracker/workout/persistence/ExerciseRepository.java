@@ -1,6 +1,6 @@
 package com.example.gymtracker.workout.persistence;
 
-import com.example.gymtracker.comparison.ExerciseWithPerformedAt;
+import com.example.gymtracker.comparison.PreviousExerciseOccurrence;
 import com.example.gymtracker.workout.domain.Exercise;
 import org.springframework.data.jdbc.repository.query.Query;
 import org.springframework.data.repository.CrudRepository;
@@ -42,61 +42,12 @@ public interface ExerciseRepository extends CrudRepository<Exercise, Long> {
      *
      * <p>For workouts on the same date, the one with the smaller ID is considered earlier
      * (tie-breaker ensures correct ordering when backdating).
+     *
+     * <p>Returns a projection instead of an entity so Spring Data JDBC performs the
+     * {@code DATETIME} to {@link LocalDateTime} conversion.
      */
     @Query("""
-            SELECT we.* FROM workout_exercise we
-            JOIN workout w ON we.workout_id = w.id
-            WHERE LOWER(TRIM(we.name)) = LOWER(TRIM(:name))
-              AND w.telegram_user_id = :telegramUserId
-              AND we.workout_id <> :workoutId
-              AND (
-                  w.performed_at < :currentPerformedAt
-                  OR (
-                      w.performed_at = :currentPerformedAt
-                      AND w.id < :currentWorkoutId
-                  )
-              )
-            ORDER BY w.performed_at DESC, w.id DESC
-            LIMIT 1
-            """)
-    Optional<Exercise> findPreviousByName(@Param("name") String name,
-                                          @Param("workoutId") long workoutId,
-                                          @Param("telegramUserId") long telegramUserId,
-                                          @Param("currentPerformedAt") LocalDateTime currentPerformedAt,
-                                          @Param("currentWorkoutId") long currentWorkoutId);
-
-    /**
-     * Finds the previous exercise occurrence and returns its workout's performed_at.
-     */
-    @Query("""
-            SELECT w.performed_at FROM workout_exercise we
-            JOIN workout w ON we.workout_id = w.id
-            WHERE LOWER(TRIM(we.name)) = LOWER(TRIM(:name))
-              AND w.telegram_user_id = :telegramUserId
-              AND we.workout_id <> :workoutId
-              AND (
-                  w.performed_at < :currentPerformedAt
-                  OR (
-                      w.performed_at = :currentPerformedAt
-                      AND w.id < :currentWorkoutId
-                  )
-              )
-            ORDER BY w.performed_at DESC, w.id DESC
-            LIMIT 1
-            """)
-    Optional<LocalDateTime> findPreviousPerformedAt(@Param("name") String name,
-                                                     @Param("workoutId") long workoutId,
-                                                     @Param("telegramUserId") long telegramUserId,
-                                                     @Param("currentPerformedAt") LocalDateTime currentPerformedAt,
-                                                     @Param("currentWorkoutId") long currentWorkoutId);
-
-    /**
-     * Finds the most recent previous occurrence of an exercise and returns both
-     * the exercise row and its workout's performed_at in a single query.
-     */
-    @Query("""
-            SELECT we.id AS exercise_id, we.workout_id, we.name, we.position,
-                   w.performed_at
+            SELECT we.id AS exercise_id, w.performed_at
             FROM workout_exercise we
             JOIN workout w ON we.workout_id = w.id
             WHERE LOWER(TRIM(we.name)) = LOWER(TRIM(:name))
@@ -112,7 +63,7 @@ public interface ExerciseRepository extends CrudRepository<Exercise, Long> {
             ORDER BY w.performed_at DESC, w.id DESC
             LIMIT 1
             """)
-    Optional<ExerciseWithPerformedAt> findPreviousWithPerformedAt(
+    Optional<PreviousExerciseOccurrence> findPreviousOccurrence(
             @Param("name") String name,
             @Param("workoutId") long workoutId,
             @Param("telegramUserId") long telegramUserId,

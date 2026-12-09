@@ -16,7 +16,8 @@ spring:
 telegram:
   bot-token: ${TELEGRAM_BOT_TOKEN:}
   bot-username: ${TELEGRAM_BOT_USERNAME:}
-  allowed-user-ids: ${TELEGRAM_ALLOWED_USER_IDS:168368504,499892646}
+  # Must be provided at runtime, e.g. TELEGRAM_ALLOWED_USER_IDS=111111111,222222222
+  allowed-user-ids: ${TELEGRAM_ALLOWED_USER_IDS:}
 
 gym:
   time-zone: ${GYM_TIME_ZONE:UTC}

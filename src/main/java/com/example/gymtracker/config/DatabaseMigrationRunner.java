@@ -1,9 +1,9 @@
 package com.example.gymtracker.config;
 
+import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.context.event.ApplicationStartedEvent;
-import org.springframework.context.event.EventListener;
+import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -16,6 +16,7 @@ import java.util.List;
  * is idempotent — running it twice has no additional effect.
  */
 @Component
+@DependsOnDatabaseInitialization
 public class DatabaseMigrationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(DatabaseMigrationRunner.class);
@@ -29,7 +30,7 @@ public class DatabaseMigrationRunner {
         this.telegramProperties = telegramProperties;
     }
 
-    @EventListener(ApplicationStartedEvent.class)
+    @PostConstruct
     public void runMigrations() {
         int currentVersion = getCurrentVersion();
         log.info("Current schema version: {}, target version: {}", currentVersion, CURRENT_VERSION);

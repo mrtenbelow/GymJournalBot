@@ -78,7 +78,7 @@ class TelegramUpdateHandlerTest {
                 new ExerciseCommandHandler(workoutService, workoutFormatter, gateway));
 
         handler = new TelegramUpdateHandler(parser, workoutService, comparisonService,
-                workoutFormatter, comparisonFormatter, new EditSessionStore(), commandHandlers,
+                workoutFormatter, comparisonFormatter, new EditSessionStore(clock), commandHandlers,
                 accessService, gateway, clock);
     }
 
@@ -211,7 +211,8 @@ class TelegramUpdateHandlerTest {
         properties.setAllowedUserIds(List.of(42L, 99L));
         TelegramAccessService accessService = new TelegramAccessService(properties);
         TelegramUpdateHandler restricted = new TelegramUpdateHandler(parser, workoutService,
-                comparisonService, workoutFormatter, comparisonFormatter, new EditSessionStore(),
+                comparisonService, workoutFormatter, comparisonFormatter,
+                new EditSessionStore(Clock.systemDefaultZone()),
                 List.of(), accessService, gateway, Clock.systemDefaultZone());
 
         Update update = new Update();
@@ -228,7 +229,8 @@ class TelegramUpdateHandlerTest {
         properties.setAllowedUserIds(List.of(42L, 99L));
         TelegramAccessService accessService = new TelegramAccessService(properties);
         TelegramUpdateHandler restricted = new TelegramUpdateHandler(parser, workoutService,
-                comparisonService, workoutFormatter, comparisonFormatter, new EditSessionStore(),
+                comparisonService, workoutFormatter, comparisonFormatter,
+                new EditSessionStore(Clock.systemDefaultZone()),
                 List.of(), accessService, gateway, Clock.systemDefaultZone());
 
         WorkoutDetails details = details(DATE);

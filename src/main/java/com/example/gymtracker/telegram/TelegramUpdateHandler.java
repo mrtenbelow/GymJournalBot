@@ -20,8 +20,6 @@ import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 
 import java.time.Clock;
-import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
@@ -165,11 +163,7 @@ public class TelegramUpdateHandler {
             return;
         }
 
-        LocalDate workoutDate = parsed.workoutDate();
-        if (workoutDate != null) {
-            workoutDate = workoutDate.atStartOfDay().atZone(ZoneId.systemDefault()).toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
-        }
-        WorkoutDetails created = workoutService.create(telegramUserId, parsed, workoutDate);
+        WorkoutDetails created = workoutService.create(telegramUserId, parsed, parsed.workoutDate());
         ComparisonResult comparison = comparisonService.compare(telegramUserId, created);
         gateway.sendText(chatId, comparisonFormatter.formatSaved(created, comparison));
     }
