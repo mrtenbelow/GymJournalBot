@@ -6,7 +6,7 @@ GymJournalBot is a Telegram bot for tracking gym workouts. It lets users save wo
 
 **Tech stack:** Java 17, Spring Boot 4.1.1, Spring Data JDBC, SQLite, Telegram Bots API 8.3.0, JUnit 5 + Mockito
 
-**Test coverage:** 88 tests, all passing
+**Test coverage:** 92 tests, all passing
 
 ---
 
@@ -17,15 +17,14 @@ GymJournalBot is a Telegram bot for tracking gym workouts. It lets users save wo
 Send a workout as plain text and it's saved automatically:
 
 ```
-Bench press
-80 x 10
-80 x 8
+Bench press:
+80x10, 80x8
 
-Pull-ups
+Pull-ups:
 bw x 10
 ```
 
-Format: exercise name, then sets as `weight x reps`. Use `bw` for bodyweight exercises.
+Format: exercise name (trailing colon optional), then comma-separated sets as `weight x reps`. Sets can also stay on separate lines. Use `bw` for bodyweight exercises.
 
 ### 2. Specify a workout date
 
@@ -34,8 +33,8 @@ Add a date line at the top to set the workout date:
 ```
 Дата: 25.11.2026
 
-Bench press
-80 x 10
+Bench press:
+80x10, 80x8
 ```
 
 Or use English: `Date: 25.11.2026`. The date must be before the first exercise.
@@ -71,8 +70,8 @@ Tap "Delete" and confirm with "Yes, delete".
 Add `#` lines anywhere in your workout text for notes:
 
 ```
-Bench press
-80 x 10
+Bench press:
+80x10
 
 # Felt strong today
 ```
@@ -270,7 +269,7 @@ Unauthorized users receive no response — the bot silently ignores their messag
 
 ## Testing
 
-88 tests across 8 test classes:
+92 tests across 8 test classes:
 
 | Class | Tests | What it covers |
 |-------|-------|----------------|

@@ -8,7 +8,7 @@ The current implementation supports **exactly two allowlisted Telegram accounts*
 
 ## Features
 
-- Log workouts with plain text (`exercise name`, then `weight x reps` lines)
+- Log workouts with plain text (`exercise name:`, then comma-separated `weight x reps` sets)
 - Optional workout date line (`Дата: dd.MM.yyyy` or `Date: dd.MM.yyyy`)
 - Automatic comparison with the previous occurrence of each exercise
 - Best-set trend detection (improved / unchanged / regressed / first time)
@@ -28,14 +28,11 @@ The current implementation supports **exactly two allowlisted Telegram accounts*
 ```text
 Дата: 03.09.2026
 
-Bench press
-80 x 10
-80 x 8
-75 x 10
+Bench press:
+80x10, 80x8, 75x10
 
-Pull-ups
-bw x 10
-bw x 8
+Pull-ups:
+bw x 10, bw x 8
 
 # Good workout
 ```
@@ -43,13 +40,14 @@ bw x 8
 Rules:
 
 - The optional date line must appear **before the first exercise**.
-- The first line of each exercise block is the exercise name.
-- Following lines are sets: `weight x repetitions`.
+- The first line of each exercise block is the exercise name. A trailing colon is optional and stripped from the saved name.
+- Sets go on the following line(s), separated by commas: `weight x repetitions`.
+- Each set can also be written on its own line; both formats are accepted.
 - `x`, `X`, `×` and Cyrillic `х` are accepted as the separator.
-- Decimal weights may use `.` or `,` (for example `80.5` or `80,5`).
+- Decimal weights may use `.` or `,` (for example `80.5`, `80,5`, or `80,5x10, 82,5x8`).
 - `bw`, `BW`, `Bw`, etc. mean bodyweight.
 - A line starting with `#` is a workout comment and may appear anywhere.
-- Blank lines are optional.
+- Blank lines are optional and can separate exercise blocks. A blank line ends the current exercise, so do not put one between an exercise name and its sets.
 - If any line is invalid, **nothing is saved**.
 
 ---
@@ -289,7 +287,7 @@ java -jar target/GymJournalBot-0.0.1-SNAPSHOT.jar
 
 ### Build status
 
-`./mvnw clean package` succeeds with **88 tests, 0 failures, 0 errors**. The packaged jar is written to `target/GymJournalBot-0.0.1-SNAPSHOT.jar`.
+`./mvnw clean package` succeeds with **92 tests, 0 failures, 0 errors**. The packaged jar is written to `target/GymJournalBot-0.0.1-SNAPSHOT.jar`.
 
 ---
 
@@ -382,7 +380,7 @@ The critical audit findings have been fixed:
 
 - [x] `schema.sql` is idempotent; restarts no longer delete data.
 - [x] Previous-exercise lookup uses a Spring Data JDBC projection, avoiding the SQLite `DATETIME` cast bug.
-- [x] Test suite is green (88 tests, 0 failures).
+- [x] Test suite is green (92 tests, 0 failures).
 - [x] Hard-coded allowed user IDs removed from `application.yml`.
 - [x] Migrations run before the bot starts polling.
 - [x] No-op timezone conversion removed from the update handler.

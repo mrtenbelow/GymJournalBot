@@ -1,6 +1,6 @@
 # Telegram Gym Tracker Bot — Project Specification
 
-> **Status:** MVP implemented. `./mvnw clean package` succeeds with 88 tests passing. See §9 for the pre-deployment checklist.
+> **Status:** MVP implemented. `./mvnw clean package` succeeds with 92 tests passing. See §9 for the pre-deployment checklist.
 
 ---
 
@@ -28,15 +28,11 @@ Example:
 ```text
 Дата: 03.09.2026
 
-Bench press
-80 x 10
-80 x 8
-75 x 10
+Bench press:
+80x10, 80x8, 75x10
 
-Pull-ups
-bw x 10
-bw x 8
-bw x 7
+Pull-ups:
+bw x 10, bw x 8, bw x 7
 
 # Good workout
 ```
@@ -47,13 +43,16 @@ Rules:
   - `Дата: dd.MM.yyyy`
   - `Date: dd.MM.yyyy`
   - Case-insensitive prefix; strict `dd.MM.yyyy` value.
-- The first line of an exercise block is the exercise name.
-- Following lines are sets in the format `weight x repetitions`.
+- The first line of an exercise block is the exercise name. A trailing colon is optional and stripped from the saved name.
+- Following lines contain sets in the format `weight x repetitions`.
+- Sets on one line are separated by commas. Whitespace around commas is optional.
+- Multiple set lines per exercise are also accepted.
+- The one-set-per-line legacy format remains supported.
 - The separator may be `x`, `X`, `×`, or Cyrillic `х`.
-- Weight may use `.` or `,` as the decimal separator.
+- Weight may use `.` or `,` as the decimal separator, including in comma-separated set lists.
 - `bw`, `BW`, `Bw`, etc. mean bodyweight.
 - The number of exercises and sets is unlimited.
-- Blank lines are optional and separate exercise blocks.
+- Blank lines are optional and separate exercise blocks. A blank line ends the current exercise, so it must not appear between an exercise name and its sets.
 - A line beginning with `#` is an optional workout comment and may appear anywhere.
 - If no date line is supplied, the workout date is the current date/time in the configured time zone.
 - Invalid input must not result in a partially saved workout.
@@ -67,6 +66,9 @@ Accepted set examples:
 80,5 x 8
 bw x 12
 BW x 12
+30x10, 40x10, 50x8
+bw x 10, bw x 8
+80,5x10, 82,5x8
 ```
 
 Rejected set examples:
@@ -751,6 +753,11 @@ Bench press
 ```
 
 ```text
+Bench press:
+80x10, 80x8, 75x10
+```
+
+```text
 Pull-ups
 bw x 10
 bw x 8
@@ -860,7 +867,7 @@ Telegram API itself does not need to be tested against the real service in unit 
 
 ### 8.6 Current test suite
 
-Eight test classes, 88 tests total:
+Eight test classes, 92 tests total:
 
 | Class | Tests |
 |---|---|
@@ -873,7 +880,7 @@ Eight test classes, 88 tests total:
 | `WorkoutServiceTest` | 9 |
 | `WorkoutPersistenceIntegrationTest` | 10 |
 
-**Current result:** `Tests run: 88, Failures: 0, Errors: 0, Skipped: 0`. `./mvnw clean package` succeeds.
+**Current result:** `Tests run: 92, Failures: 0, Errors: 0, Skipped: 0`. `./mvnw clean package` succeeds.
 
 ### 8.7 Test gaps
 
@@ -997,7 +1004,7 @@ The critical audit findings are fixed:
 
 - [x] `schema.sql` is idempotent; restarts no longer delete data.
 - [x] Previous-exercise lookup uses a Spring Data JDBC projection, avoiding the SQLite `DATETIME` cast bug.
-- [x] Test suite is green (88 tests, 0 failures, 0 errors).
+- [x] Test suite is green (92 tests, 0 failures, 0 errors).
 - [x] Hard-coded allowed user IDs removed from `application.yml`.
 - [x] Migrations run before the bot session starts polling.
 - [x] No-op timezone conversion removed from the update handler.

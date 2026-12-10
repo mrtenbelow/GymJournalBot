@@ -2,7 +2,6 @@ package com.example.gymtracker.parser;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,28 +18,47 @@ import org.springframework.stereotype.Component;
  * <p>Input format:
  * <pre>
  * [Дата: dd.MM.yyyy | Date: dd.MM.yyyy]
- * Bench press
- * 80 x 10
- * 80 x 8
+ * Bench press:
+ * 80x10, 80x8, 75x10
  *
- * Pull-ups
+ * Pull-ups:
  * bw x 10
  *
  * # optional comment
+ * </pre>
+ *
+ * <p>The exercise name may end with a colon. Sets on one line are separated by
+ * commas (whitespace is optional). The older one-set-per-line format is also
+ * accepted:
+ * <pre>
+ * Bench press
+ * 80 x 10
+ * 80 x 8
  * </pre>
  */
 @Component
 public class WorkoutParser {
 
-    private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("dd.MM.yyyy");
-
     /**
-     * A strictly valid set line: {@code weight x repetitions} or {@code bw x repetitions}.
+     * A single set token: {@code weight x repetitions} or {@code bw x repetitions}.
      * {@code x} may be written as {@code x}, {@code X}, {@code ×} or {@code х}, the weight as
      * a decimal number using {@code .} or {@code ,} as the separator.
+     *
+     * <p>This pattern is deliberately not anchored so a line can contain several
+     * comma-separated set tokens.
      */
     private static final Pattern SET_PATTERN = Pattern.compile(
-            "(?i)^\\s*(\\d{1,6}(?:[.,]\\d{1,4})?|bw)\\s*[xх×]\\s*(\\d{1,4})\\s*$");
+            "(?i)(\\d{1,6}(?:[.,]\\d{1,4})?|bw)\\s*[xх×]\\s*(\\d{1,4})");
+
+    /**
+     * Separator between two set tokens on the same line: commas and/or whitespace.
+     */
+    private static final Pattern SET_SEPARATOR_PATTERN = Pattern.compile("[\\s,]+");
+
+    /**
+     * Allowed leading/trailing text around a set list.
+     */
+    private static final Pattern SET_EDGE_PATTERN = Pattern.compile("[\\s,]*");
 
     /**
      * A line that looks like a (possibly malformed) set attempt and therefore must be parsed
@@ -49,12 +67,6 @@ public class WorkoutParser {
      */
     private static final Pattern SET_ATTEMPT = Pattern.compile(
             "(?i)^\\s*(\\d{1,6}(?:[.,]\\d{1,4})?|[xх×]|bw(?:\\s|$))|.*\\S\\s[xх×]\\s\\S");
-
-    /**
-     * Matches "Дата: dd.MM.yyyy" or "Date: dd.MM.yyyy" (case-insensitive).
-     */
-    private static final Pattern DATE_LINE_PATTERN = Pattern.compile(
-            "(?i)^\\s*(дата|date)\\s*:\\s*(\\d{2}\\.\\d{2}\\.\\d{4})\\s*$");
 
     /**
      * Regex for parsing a date in dd.MM.yyyy format.
@@ -93,7 +105,7 @@ public class WorkoutParser {
                     if (dateFound) {
                         throw new WorkoutParseException(
                                 "Multiple date lines found. Only one date is allowed."
-                                        + "\n\nExpected:\nДата: 25.11.2026\n\nexercise name\nweight x repetitions", line);
+                                        + "\n\nExpected:\nДата: 25.11.2026\n\nexercise name:\nweight x repetitions, weight x repetitions", line);
                     }
                     workoutDate = parsedDate;
                     dateFound = true;
@@ -105,9 +117,9 @@ public class WorkoutParser {
                 if (currentName == null) {
                     throw new WorkoutParseException(
                             "Set found before any exercise:\n\n" + line
-                                    + "\n\nExpected:\nexercise name\nweight x repetitions", line);
+                                    + "\n\nExpected:\nexercise name:\nweight x repetitions, weight x repetitions", line);
                 }
-                currentSets.add(parseSet(line));
+                currentSets.addAll(parseSets(line));
             } else {
                 currentName = finishExercise(exercises, currentName, currentSets);
                 currentName = normalizeName(line);
@@ -176,15 +188,33 @@ public class WorkoutParser {
         return null;
     }
 
-    private ParsedSet parseSet(String line) {
+    private List<ParsedSet> parseSets(String line) {
+        List<ParsedSet> sets = new ArrayList<>();
         Matcher matcher = SET_PATTERN.matcher(line);
-        if (!matcher.matches()) {
-            throw new WorkoutParseException(
-                    "Could not parse set:\n\n" + line + "\n\nExpected:\nweight x repetitions"
-                            + "\n\nExample:\n80 x 10", line);
+        int lastEnd = 0;
+        boolean first = true;
+
+        while (matcher.find()) {
+            String separator = line.substring(lastEnd, matcher.start());
+            boolean validSeparator = first
+                    ? separator.isBlank()
+                    : SET_SEPARATOR_PATTERN.matcher(separator).matches();
+            if (!validSeparator) {
+                throw unparseableSet(line);
+            }
+            sets.add(parseSet(matcher.group(1), matcher.group(2), line));
+            lastEnd = matcher.end();
+            first = false;
         }
-        String weightToken = matcher.group(1);
-        int repetitions = Integer.parseInt(matcher.group(2));
+
+        if (sets.isEmpty() || !SET_EDGE_PATTERN.matcher(line.substring(lastEnd)).matches()) {
+            throw unparseableSet(line);
+        }
+        return sets;
+    }
+
+    private ParsedSet parseSet(String weightToken, String repetitionsToken, String line) {
+        int repetitions = Integer.parseInt(repetitionsToken);
 
         if (repetitions < 1) {
             throw new WorkoutParseException(
@@ -201,12 +231,22 @@ public class WorkoutParser {
         return new ParsedSet(weight, false, repetitions);
     }
 
+    private WorkoutParseException unparseableSet(String line) {
+        return new WorkoutParseException(
+                "Could not parse set:\n\n" + line + "\n\nExpected:\nweight x repetitions"
+                        + "\n\nExample:\n80 x 10"
+                        + "\n\nMultiple sets on one line:\n80x10, 80x8, 75x10", line);
+    }
+
     private boolean isSetAttempt(String line) {
         return SET_ATTEMPT.matcher(line).find();
     }
 
     private String normalizeName(String line) {
         String name = line.trim().replaceAll("\\s+", " ");
+        if (name.endsWith(":")) {
+            name = name.substring(0, name.length() - 1).trim();
+        }
         if (name.isEmpty()) {
             throw new WorkoutParseException("Exercise name is empty.");
         }
@@ -214,6 +254,6 @@ public class WorkoutParser {
     }
 
     private String expectedFormat() {
-        return "\n\nExpected:\nДата: 25.11.2026\nexercise name\nweight x repetitions";
+        return "\n\nExpected:\nДата: 25.11.2026\nexercise name:\nweight x repetitions, weight x repetitions";
     }
 }

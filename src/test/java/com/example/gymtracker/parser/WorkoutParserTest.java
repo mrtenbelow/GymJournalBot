@@ -110,6 +110,85 @@ class WorkoutParserTest {
     }
 
     @Test
+    void parsesCommaSeparatedSetsWithColonExerciseNames() {
+        ParsedWorkout workout = parser.parse("""
+                Behind the neck press:
+                30x10, 40x10, 50x8
+                T-bar row:
+                20x10, 30x10, 40x11, 45x9
+                Hammer strength chest press machine:
+                10x12, 20x10, 30x7
+                Hammer strength pulldown machine:
+                10x10, 20x10, 30x10, 40x8
+                Dumbbell curls:
+                12x12, 14x6
+                """);
+
+        assertEquals(List.of(
+                        "Behind the neck press",
+                        "T-bar row",
+                        "Hammer strength chest press machine",
+                        "Hammer strength pulldown machine",
+                        "Dumbbell curls"),
+                workout.exercises().stream().map(ParsedExercise::name).toList());
+        assertEquals(List.of(3, 4, 3, 4, 2),
+                workout.exercises().stream().map(exercise -> exercise.sets().size()).toList());
+        assertEquals(List.of(
+                new ParsedSet(new BigDecimal("30"), false, 10),
+                new ParsedSet(new BigDecimal("40"), false, 10),
+                new ParsedSet(new BigDecimal("50"), false, 8)),
+                workout.exercises().get(0).sets());
+        assertEquals(List.of(
+                new ParsedSet(new BigDecimal("12"), false, 12),
+                new ParsedSet(new BigDecimal("14"), false, 6)),
+                workout.exercises().get(4).sets());
+    }
+
+    @Test
+    void parsesCommaSeparatedDecimalAndBodyweightSets() {
+        ParsedWorkout workout = parser.parse("""
+                Pull-ups:
+                bw x 10, bw x 8
+                Bench press:
+                80,5 x 10, 82.5 x 8
+                """);
+
+        ParsedExercise pullUps = workout.exercises().get(0);
+        assertTrue(pullUps.sets().stream().allMatch(ParsedSet::bodyweight));
+        assertEquals(2, pullUps.sets().size());
+
+        ParsedExercise benchPress = workout.exercises().get(1);
+        assertEquals(new BigDecimal("80.5"), benchPress.sets().get(0).weight());
+        assertEquals(new BigDecimal("82.5"), benchPress.sets().get(1).weight());
+    }
+
+    @Test
+    void parsesCommaSeparatedSetsWithDate() {
+        ParsedWorkout workout = parser.parse("""
+                Дата: 10.12.2026
+
+                Squat:
+                5x5, 7x6, 8x6
+                """);
+
+        assertEquals(LocalDate.of(2026, 12, 10), workout.workoutDate());
+        assertEquals(List.of(
+                new ParsedSet(new BigDecimal("5"), false, 5),
+                new ParsedSet(new BigDecimal("7"), false, 6),
+                new ParsedSet(new BigDecimal("8"), false, 6)),
+                workout.exercises().get(0).sets());
+    }
+
+    @Test
+    void rejectsInvalidSetInCommaSeparatedList() {
+        WorkoutParseException e = assertThrows(WorkoutParseException.class,
+                () -> parser.parse("Squat:\n5x5, 7x6, bad\n"));
+
+        assertTrue(e.getMessage().contains("Could not parse set"));
+        assertEquals("5x5, 7x6, bad", e.getRawLine());
+    }
+
+    @Test
     void parsesCommentAtTheEnd() {
         ParsedWorkout workout = parser.parse("""
                 Bench press
