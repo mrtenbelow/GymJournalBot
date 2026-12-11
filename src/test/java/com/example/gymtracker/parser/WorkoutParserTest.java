@@ -180,6 +180,40 @@ class WorkoutParserTest {
     }
 
     @Test
+    void parsesSetsOnTheSameLineAsExerciseName() {
+        ParsedWorkout workout = parser.parse("""
+                Date: 02.11.2026
+                Yates row: 40x12, 50x12, 60x12, 70x12, 80x8
+                Dumbbell chest press: 20x12, 22x12, 24x12, 26x12, 28x8
+                Iso-lateral high row: 35x14, 36.25x12, 36.5x10
+                Tricep pushdown: 21.25x18, 21.25x15, 21.25x10
+                Bb curl: 20x18, 20x17
+                Upright row (ez bar): 10x25, 10x25, 10х17
+                """);
+
+        assertEquals(LocalDate.of(2026, 11, 2), workout.workoutDate());
+        assertEquals(6, workout.exercises().size());
+        assertEquals("Yates row", workout.exercises().get(0).name());
+        assertEquals(5, workout.exercises().get(0).sets().size());
+        assertEquals("Dumbbell chest press", workout.exercises().get(1).name());
+        assertEquals(5, workout.exercises().get(1).sets().size());
+        assertEquals("Iso-lateral high row", workout.exercises().get(2).name());
+        assertEquals(new BigDecimal("36.25"), workout.exercises().get(2).sets().get(1).weight());
+        assertEquals("Upright row (ez bar)", workout.exercises().get(5).name());
+        assertEquals(3, workout.exercises().get(5).sets().size());
+        assertEquals(17, workout.exercises().get(5).sets().get(2).repetitions());
+    }
+
+    @Test
+    void rejectsInvalidInlineSetList() {
+        WorkoutParseException e = assertThrows(WorkoutParseException.class,
+                () -> parser.parse("Squat: 5x5, bad\n"));
+
+        assertTrue(e.getMessage().contains("Could not parse set"));
+        assertEquals("5x5, bad", e.getRawLine());
+    }
+
+    @Test
     void rejectsInvalidSetInCommaSeparatedList() {
         WorkoutParseException e = assertThrows(WorkoutParseException.class,
                 () -> parser.parse("Squat:\n5x5, 7x6, bad\n"));

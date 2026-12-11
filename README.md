@@ -34,6 +34,8 @@ Bench press:
 Pull-ups:
 bw x 10, bw x 8
 
+Yates row: 40x12, 50x12, 60x12
+
 # Good workout
 ```
 
@@ -41,8 +43,8 @@ Rules:
 
 - The optional date line must appear **before the first exercise**.
 - The first line of each exercise block is the exercise name. A trailing colon is optional and stripped from the saved name.
-- Sets go on the following line(s), separated by commas: `weight x repetitions`.
-- Each set can also be written on its own line; both formats are accepted.
+- Sets may follow the exercise name on the same line, or on one or more following lines, separated by commas: `weight x repetitions`.
+- Each set can also be written on its own line; all three forms are accepted.
 - `x`, `X`, `×` and Cyrillic `х` are accepted as the separator.
 - Decimal weights may use `.` or `,` (for example `80.5`, `80,5`, or `80,5x10, 82,5x8`).
 - `bw`, `BW`, `Bw`, etc. mean bodyweight.
@@ -287,7 +289,7 @@ java -jar target/GymJournalBot-0.0.1-SNAPSHOT.jar
 
 ### Build status
 
-`./mvnw clean package` succeeds with **92 tests, 0 failures, 0 errors**. The packaged jar is written to `target/GymJournalBot-0.0.1-SNAPSHOT.jar`.
+`./mvnw clean package` succeeds with **94 tests, 0 failures, 0 errors**. The packaged jar is written to `target/GymJournalBot-0.0.1-SNAPSHOT.jar`.
 
 ---
 
@@ -380,7 +382,7 @@ The critical audit findings have been fixed:
 
 - [x] `schema.sql` is idempotent; restarts no longer delete data.
 - [x] Previous-exercise lookup uses a Spring Data JDBC projection, avoiding the SQLite `DATETIME` cast bug.
-- [x] Test suite is green (92 tests, 0 failures).
+- [x] Test suite is green (94 tests, 0 failures).
 - [x] Hard-coded allowed user IDs removed from `application.yml`.
 - [x] Migrations run before the bot starts polling.
 - [x] No-op timezone conversion removed from the update handler.

@@ -21,15 +21,17 @@ import org.springframework.stereotype.Component;
  * Bench press:
  * 80x10, 80x8, 75x10
  *
+ * Yates row: 40x12, 50x12, 60x12
+ *
  * Pull-ups:
  * bw x 10
  *
  * # optional comment
  * </pre>
  *
- * <p>The exercise name may end with a colon. Sets on one line are separated by
- * commas (whitespace is optional). The older one-set-per-line format is also
- * accepted:
+ * <p>The exercise name may end with a colon. Sets can follow on the same line or
+ * on one or more following lines, separated by commas (whitespace is optional).
+ * The older one-set-per-line format is also accepted:
  * <pre>
  * Bench press
  * 80 x 10
@@ -54,6 +56,11 @@ public class WorkoutParser {
      * Separator between two set tokens on the same line: commas and/or whitespace.
      */
     private static final Pattern SET_SEPARATOR_PATTERN = Pattern.compile("[\\s,]+");
+
+    /**
+     * The multiplication marker used by every set token.
+     */
+    private static final Pattern MULTIPLICATION_PATTERN = Pattern.compile("[xXхХ×]");
 
     /**
      * Allowed leading/trailing text around a set list.
@@ -111,6 +118,15 @@ public class WorkoutParser {
                     dateFound = true;
                     continue;
                 }
+            }
+
+            ParsedExercise inlineExercise = tryParseInlineExercise(line);
+            if (inlineExercise != null) {
+                currentName = finishExercise(exercises, currentName, currentSets);
+                currentName = inlineExercise.name();
+                currentSets = new ArrayList<>(inlineExercise.sets());
+                exercisesStarted = true;
+                continue;
             }
 
             if (isSetAttempt(line)) {
@@ -186,6 +202,29 @@ public class WorkoutParser {
         }
         exercises.add(new ParsedExercise(currentName, List.copyOf(currentSets)));
         return null;
+    }
+
+    /**
+     * Parses a line such as {@code Yates row: 40x12, 50x12} as one complete exercise.
+     *
+     * @return the parsed exercise, or {@code null} when the line is not in this form
+     */
+    private ParsedExercise tryParseInlineExercise(String line) {
+        int colon = line.lastIndexOf(':');
+        if (colon <= 0) {
+            return null;
+        }
+        String namePart = line.substring(0, colon).trim();
+        String setsPart = line.substring(colon + 1).trim();
+        if (namePart.isEmpty() || setsPart.isEmpty() || !looksLikeSetList(setsPart)) {
+            return null;
+        }
+        return new ParsedExercise(normalizeName(namePart), List.copyOf(parseSets(setsPart)));
+    }
+
+    private boolean looksLikeSetList(String text) {
+        return MULTIPLICATION_PATTERN.matcher(text).find()
+                && SET_ATTEMPT.matcher(text).find();
     }
 
     private List<ParsedSet> parseSets(String line) {

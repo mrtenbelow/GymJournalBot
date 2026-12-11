@@ -1,6 +1,6 @@
 # Telegram Gym Tracker Bot — Project Specification
 
-> **Status:** MVP implemented. `./mvnw clean package` succeeds with 92 tests passing. See §9 for the pre-deployment checklist.
+> **Status:** MVP implemented. `./mvnw clean package` succeeds with 94 tests passing. See §9 for the pre-deployment checklist.
 
 ---
 
@@ -34,6 +34,8 @@ Bench press:
 Pull-ups:
 bw x 10, bw x 8, bw x 7
 
+Yates row: 40x12, 50x12, 60x12
+
 # Good workout
 ```
 
@@ -44,7 +46,7 @@ Rules:
   - `Date: dd.MM.yyyy`
   - Case-insensitive prefix; strict `dd.MM.yyyy` value.
 - The first line of an exercise block is the exercise name. A trailing colon is optional and stripped from the saved name.
-- Following lines contain sets in the format `weight x repetitions`.
+- Sets in the format `weight x repetitions` may follow on the same line after the colon, or on one or more following lines.
 - Sets on one line are separated by commas. Whitespace around commas is optional.
 - Multiple set lines per exercise are also accepted.
 - The one-set-per-line legacy format remains supported.
@@ -758,6 +760,10 @@ Bench press:
 ```
 
 ```text
+Yates row: 40x12, 50x12, 60x12
+```
+
+```text
 Pull-ups
 bw x 10
 bw x 8
@@ -867,7 +873,7 @@ Telegram API itself does not need to be tested against the real service in unit 
 
 ### 8.6 Current test suite
 
-Eight test classes, 92 tests total:
+Eight test classes, 94 tests total:
 
 | Class | Tests |
 |---|---|
@@ -880,7 +886,7 @@ Eight test classes, 92 tests total:
 | `WorkoutServiceTest` | 9 |
 | `WorkoutPersistenceIntegrationTest` | 10 |
 
-**Current result:** `Tests run: 92, Failures: 0, Errors: 0, Skipped: 0`. `./mvnw clean package` succeeds.
+**Current result:** `Tests run: 94, Failures: 0, Errors: 0, Skipped: 0`. `./mvnw clean package` succeeds.
 
 ### 8.7 Test gaps
 
@@ -1004,7 +1010,7 @@ The critical audit findings are fixed:
 
 - [x] `schema.sql` is idempotent; restarts no longer delete data.
 - [x] Previous-exercise lookup uses a Spring Data JDBC projection, avoiding the SQLite `DATETIME` cast bug.
-- [x] Test suite is green (92 tests, 0 failures, 0 errors).
+- [x] Test suite is green (94 tests, 0 failures, 0 errors).
 - [x] Hard-coded allowed user IDs removed from `application.yml`.
 - [x] Migrations run before the bot session starts polling.
 - [x] No-op timezone conversion removed from the update handler.
